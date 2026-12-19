@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { TimePalette } from './types';
+import type { ShopBrand, TimePalette } from './types';
 
 export interface FacadeSet {
   map: THREE.CanvasTexture;
@@ -9,21 +9,19 @@ export interface FacadeSet {
 }
 
 export interface ProceduralTextureLibrary {
-  roadTwoWay: THREE.CanvasTexture;
-  roadOneWay: THREE.CanvasTexture;
-  sidewalk: THREE.CanvasTexture;
-  facades: {
-    artDeco: FacadeSet;
-    glass: FacadeSet;
-    granite: FacadeSet;
-    brick: FacadeSet;
-  };
-  billboards: THREE.CanvasTexture[];
-  taxiChecker: THREE.CanvasTexture;
-  busSide: THREE.CanvasTexture;
-  barricade: THREE.CanvasTexture;
+  roadRace: THREE.CanvasTexture;
+  roadCity: THREE.CanvasTexture;
+  promenade: THREE.CanvasTexture;
+  water: THREE.CanvasTexture;
+  polSandstone: FacadeSet;
+  polTerracotta: FacadeSet;
+  modernGlass: FacadeSet;
+  shopSigns: Map<string, THREE.CanvasTexture>;
+  shopAwnings: Map<string, THREE.CanvasTexture>;
+  foodCounter: THREE.CanvasTexture;
+  brtsBusSide: THREE.CanvasTexture;
+  startFinishBanner: THREE.CanvasTexture;
   contactShadow: THREE.CanvasTexture;
-  steamPuff: THREE.CanvasTexture;
   dispose: () => void;
 }
 
@@ -46,7 +44,7 @@ function finalizeTexture(
   return tex;
 }
 
-function makeSeededRand(seed: number) {
+function makeRand(seed: number) {
   let s = seed >>> 0;
   return () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -54,483 +52,367 @@ function makeSeededRand(seed: number) {
   };
 }
 
-function buildRoadCanvas(isTwoWay: boolean): HTMLCanvasElement {
-  const w = 1024;
-  const h = 1024;
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d')!;
-  const rand = makeSeededRand(isTwoWay ? 104729 : 33211);
-
-  // Base asphalt
-  ctx.fillStyle = '#31353d';
-  ctx.fillRect(0, 0, w, h);
-
-  // Aggregate noise
-  for (let i = 0; i < 24000; i++) {
-    const x = rand() * w;
-    const y = rand() * h;
-    const v = 38 + Math.floor(rand() * 34);
-    ctx.fillStyle = `rgba(${v},${v + 2},${v + 5},0.35)`;
-    ctx.fillRect(x, y, 2, 2);
-  }
-
-  // Subtle vertical tire wear paths in each of the 4 lanes
-  // Total road width is 16.4m, lane centers at -5.55, -1.85, +1.85, +5.55
-  const laneOffsets = [-5.55, -1.85, 1.85, 5.55].map((m) => (m / 16.4 + 0.5) * w);
-  laneOffsets.forEach((cx) => {
-    const trackOffsets = [-42, 42];
-    trackOffsets.forEach((dx) => {
-      const grad = ctx.createLinearGradient(cx + dx - 28, 0, cx + dx + 28, 0);
-      grad.addColorStop(0, 'rgba(18,20,24,0)');
-      grad.addColorStop(0.5, 'rgba(18,20,24,0.28)');
-      grad.addColorStop(1, 'rgba(18,20,24,0)');
-      ctx.fillStyle = grad;
-      ctx.fillRect(cx + dx - 28, 0, 56, h);
-    });
-  });
-
-  // Subtle painted green NYC bike lane buffer near right & left edges
-  ctx.fillStyle = 'rgba(29, 108, 72, 0.36)';
-  ctx.fillRect(10, 0, 26, h);
-  ctx.fillRect(w - 36, 0, 26, h);
-
-  // Solid crisp white outer edge lines
-  ctx.fillStyle = 'rgba(232, 236, 240, 0.85)';
-  ctx.fillRect(38, 0, 9, h);
-  ctx.fillRect(w - 47, 0, 9, h);
-
-  // Lane divider positions between lanes (in normalized road coords)
-  const dividers = [-3.7, 0, 3.7].map((m) => (m / 16.4 + 0.5) * w);
-
-  // Dashed lane lines
-  const drawDash = (x: number, color: string, widthPx: number) => {
-    ctx.fillStyle = color;
-    const dashLen = 84;
-    const gap = 86;
-    for (let y = 30; y < h; y += dashLen + gap) {
-      ctx.fillRect(x - widthPx / 2, y, widthPx, Math.min(dashLen, h - y));
-    }
-  };
-
-  drawDash(dividers[0], 'rgba(236,240,245,0.82)', 10);
-  drawDash(dividers[2], 'rgba(236,240,245,0.82)', 10);
-
-  if (isTwoWay) {
-    // Double yellow Manhattan median
-    ctx.fillStyle = '#eab308';
-    ctx.fillRect(dividers[1] - 13, 0, 9, h);
-    ctx.fillRect(dividers[1] + 4, 0, 9, h);
-  } else {
-    drawDash(dividers[1], 'rgba(236,240,245,0.82)', 10);
-  }
-
-  // Subtle manhole covers
-  const manholes = [
-    [laneOffsets[1] - 18, 280],
-    [laneOffsets[2] + 22, 680],
-  ];
-  manholes.forEach(([mx, my]) => {
-    ctx.beginPath();
-    ctx.arc(mx, my, 20, 0, Math.PI * 2);
-    ctx.fillStyle = '#24272d';
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = '#484d56';
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(mx, my, 13, 0, Math.PI * 2);
-    ctx.strokeStyle = '#383d46';
-    ctx.stroke();
-  });
-
-  // Crosswalk stripes at bottom seam (representing NYC intersections)
-  ctx.fillStyle = 'rgba(232, 236, 240, 0.72)';
-  const stripeCount = 12;
-  const startX = 68;
-  const endX = w - 68;
-  const step = (endX - startX) / stripeCount;
-  for (let i = 0; i < stripeCount; i++) {
-    ctx.fillRect(startX + i * step + 6, h - 78, step - 18, 66);
-  }
-  // Stop bar before crosswalk on same-direction side
-  ctx.fillStyle = 'rgba(238, 242, 246, 0.78)';
-  if (isTwoWay) {
-    ctx.fillRect(dividers[1] + 18, h - 106, w - dividers[1] - 72, 12);
-    ctx.fillRect(54, 16, dividers[1] - 72, 12);
-  } else {
-    ctx.fillRect(54, h - 106, w - 108, 12);
-  }
-
-  return canvas;
-}
-
-function buildSidewalkCanvas(): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  const rand = makeSeededRand(777);
-
-  ctx.fillStyle = '#8b8d91';
-  ctx.fillRect(0, 0, 512, 512);
-
-  for (let i = 0; i < 6500; i++) {
-    const v = 122 + Math.floor(rand() * 34);
-    ctx.fillStyle = `rgba(${v},${v - 1},${v - 2},0.28)`;
-    ctx.fillRect(rand() * 512, rand() * 512, 3, 3);
-  }
-
-  ctx.strokeStyle = 'rgba(52,55,60,0.45)';
-  ctx.lineWidth = 4;
-  for (let x = 0; x <= 512; x += 128) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x, 512);
-    ctx.stroke();
-  }
-  for (let y = 0; y <= 512; y += 128) {
-    ctx.beginPath();
-    ctx.moveTo(0, y);
-    ctx.lineTo(512, y);
-    ctx.stroke();
-  }
-
-  return canvas;
-}
-
-function buildFacade(
-  style: 'artDeco' | 'glass' | 'granite' | 'brick',
-  anisotropy: number,
-  seed: number,
-): FacadeSet {
+function buildRoadCanvas(withCurbs: boolean): HTMLCanvasElement {
   const w = 512;
   const h = 512;
-  const albedo = document.createElement('canvas');
-  albedo.width = w;
-  albedo.height = h;
-  const ctx = albedo.getContext('2d')!;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const rand = makeRand(withCurbs ? 4411 : 8822);
 
-  const emis = document.createElement('canvas');
-  emis.width = w;
-  emis.height = h;
-  const ectx = emis.getContext('2d')!;
-  ectx.fillStyle = '#000000';
-  ectx.fillRect(0, 0, w, h);
-
-  const rand = makeSeededRand(seed);
-
-  if (style === 'glass') {
-    const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#4f6d88');
-    grad.addColorStop(1, '#2b3e52');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    const cols = 8;
-    const rows = 14;
-    const cw = w / cols;
-    const ch = h / rows;
-
-    for (let r = 0; r < rows; r++) {
-      const litFloor = rand() < 0.42;
-      for (let c = 0; c < cols; c++) {
-        const px = c * cw + 4;
-        const py = r * ch + 4;
-        const pw = cw - 8;
-        const ph = ch - 8;
-        const tone = rand();
-        ctx.fillStyle = tone > 0.5 ? '#5d83a6' : '#3a556e';
-        ctx.fillRect(px, py, pw, ph);
-
-        // Glass mullion glint
-        ctx.fillStyle = 'rgba(200,228,255,0.16)';
-        ctx.fillRect(px, py, pw * 0.35, ph);
-
-        const isLit = litFloor ? rand() < 0.72 : rand() < 0.14;
-        if (isLit) {
-          const warm = rand() < 0.55;
-          ectx.fillStyle = warm ? '#ffe0a8' : '#b8e0ff';
-          ectx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-        }
-      }
-      // Horizontal floor spandrel
-      ctx.fillStyle = '#1f2937';
-      ctx.fillRect(0, r * ch, w, 5);
-    }
-    return {
-      map: finalizeTexture(albedo, anisotropy, true, 1, 2),
-      emissiveMap: finalizeTexture(emis, anisotropy, true, 1, 2),
-      roughness: 0.25,
-      metalness: 0.72,
-    };
-  }
-
-  if (style === 'artDeco') {
-    ctx.fillStyle = '#b9ab97';
-    ctx.fillRect(0, 0, w, h);
-
-    // Limestone horizontal banding
-    for (let i = 0; i < h; i += 32) {
-      ctx.fillStyle = i % 64 === 0 ? 'rgba(90,80,68,0.14)' : 'rgba(255,245,230,0.08)';
-      ctx.fillRect(0, i, w, 3);
-    }
-
-    const cols = 6;
-    const rows = 10;
-    const cw = w / cols;
-    const ch = h / rows;
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const px = c * cw + 14;
-        const py = r * ch + 9;
-        const pw = cw - 28;
-        const ph = ch - 18;
-        ctx.fillStyle = '#333742';
-        ctx.fillRect(px, py, pw, ph);
-        ctx.strokeStyle = '#8b7d6b';
-        ctx.lineWidth = 3;
-        ctx.strokeRect(px, py, pw, ph);
-
-        if (rand() < 0.36) {
-          ectx.fillStyle = rand() < 0.8 ? '#ffd38a' : '#fff0cc';
-          ectx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-        }
-      }
-    }
-
-    // Vertical Art Deco pilasters
-    ctx.fillStyle = '#cfc2ae';
-    for (let c = 0; c <= cols; c++) {
-      ctx.fillRect(c * cw - 5, 0, 10, h);
-    }
-
-    return {
-      map: finalizeTexture(albedo, anisotropy, true, 1, 2),
-      emissiveMap: finalizeTexture(emis, anisotropy, true, 1, 2),
-      roughness: 0.78,
-      metalness: 0.08,
-    };
-  }
-
-  if (style === 'granite') {
-    ctx.fillStyle = '#6c727d';
-    ctx.fillRect(0, 0, w, h);
-
-    const cols = 8;
-    const rows = 12;
-    const cw = w / cols;
-    const ch = h / rows;
-
-    for (let r = 0; r < rows; r++) {
-      for (let c = 0; c < cols; c++) {
-        const px = c * cw + 8;
-        const py = r * ch + 8;
-        const pw = cw - 16;
-        const ph = ch - 16;
-        ctx.fillStyle = '#252c36';
-        ctx.fillRect(px, py, pw, ph);
-
-        if (rand() < 0.38) {
-          ectx.fillStyle = rand() < 0.6 ? '#ffe2b0' : '#d0e4ff';
-          ectx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-        }
-      }
-    }
-
-    return {
-      map: finalizeTexture(albedo, anisotropy, true, 1, 2),
-      emissiveMap: finalizeTexture(emis, anisotropy, true, 1, 2),
-      roughness: 0.65,
-      metalness: 0.25,
-    };
-  }
-
-  // SoHo classic brick with cast-iron cornice & subtle fire escape diagonal lines
-  ctx.fillStyle = '#7c4134';
+  ctx.fillStyle = '#363940';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle brick mortar lines
-  ctx.fillStyle = 'rgba(42,20,16,0.28)';
-  for (let y = 0; y < h; y += 16) {
-    ctx.fillRect(0, y, w, 2);
-  }
-  const cols = 6;
-  const rows = 8;
-  const cw = w / cols;
-  const ch = h / rows;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const px = c * cw + 14;
-      const py = r * ch + 10;
-      const pw = cw - 28;
-      const ph = ch - 20;
-
-      // Stone lintel & sill
-      ctx.fillStyle = '#a3998f';
-      ctx.fillRect(px - 3, py - 5, pw + 6, 5);
-      ctx.fillRect(px - 3, py + ph, pw + 6, 4);
-
-      ctx.fillStyle = '#262328';
-      ctx.fillRect(px, py, pw, ph);
-
-      // Window frame cross
-      ctx.fillStyle = '#5c534c';
-      ctx.fillRect(px, py + ph * 0.5 - 1, pw, 2);
-
-      if (rand() < 0.42) {
-        ectx.fillStyle = rand() < 0.85 ? '#ffca78' : '#ffe8b8';
-        ectx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
-      }
-    }
+  // Subtle weathered asphalt aggregate
+  for (let i = 0; i < 12000; i++) {
+    const v = 42 + Math.floor(rand() * 34);
+    ctx.fillStyle = `rgba(${v},${v + 1},${v + 3},0.35)`;
+    ctx.fillRect(rand() * w, rand() * h, 2, 2);
   }
 
-  // Iron fire-escape hint along middle columns
-  ctx.strokeStyle = 'rgba(20, 22, 26, 0.72)';
-  ctx.lineWidth = 4;
-  for (let r = 0; r < rows; r++) {
-    const y = r * ch + ch - 12;
-    ctx.strokeRect(cw * 2 - 4, y - 16, cw * 2 + 8, 16);
-    if (r < rows - 1) {
-      ctx.beginPath();
-      ctx.moveTo(cw * 2 + 10, y);
-      ctx.lineTo(cw * 3 - 10, y + ch);
-      ctx.stroke();
-    }
-  }
-
-  return {
-    map: finalizeTexture(albedo, anisotropy, true, 1, 1),
-    emissiveMap: finalizeTexture(emis, anisotropy, true, 1, 1),
-    roughness: 0.86,
-    metalness: 0.04,
-  };
-}
-
-function buildBillboards(anisotropy: number): THREE.CanvasTexture[] {
-  const designs = [
-    { bg: '#b91c1c', accent: '#fbbf24', title: 'BROADWAY', sub: 'EVENING SHOWS · 42ND ST' },
-    { bg: '#0f172a', accent: '#38bdf8', title: 'HUDSON JAZZ', sub: 'LIVE QUARTET NIGHTLY' },
-    { bg: '#d97706', accent: '#fef3c7', title: 'EAST ROAST', sub: 'ESPRESSO & BAKERY' },
-    { bg: '#1e3a8a', accent: '#f8fafc', title: '5TH AVENUE', sub: 'AUTUMN COLLECTION' },
-    { bg: '#111827', accent: '#f59e0b', title: 'SKYLINE RUN', sub: 'MANHATTAN NIGHT 10K' },
-    { bg: '#065f46', accent: '#ecfdf5', title: 'PARK MARKET', sub: 'FRESH ROASTED DAILY' },
-  ];
-
-  return designs.map((d) => {
-    const c = document.createElement('canvas');
-    c.width = 512;
-    c.height = 256;
-    const ctx = c.getContext('2d')!;
-
-    ctx.fillStyle = d.bg;
-    ctx.fillRect(0, 0, 512, 256);
-
-    // Graphic stripe motif
-    ctx.fillStyle = d.accent;
-    ctx.globalAlpha = 0.22;
-    ctx.fillRect(0, 0, 128, 256);
-    ctx.beginPath();
-    ctx.arc(460, 50, 120, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.globalAlpha = 1;
-
-    // Border frame
-    ctx.strokeStyle = d.accent;
-    ctx.lineWidth = 8;
-    ctx.strokeRect(14, 14, 484, 228);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = 'bold 58px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(d.title, 256, 112);
-
-    ctx.fillStyle = d.accent;
-    ctx.font = '600 22px sans-serif';
-    ctx.fillText(d.sub, 256, 174);
-
-    return finalizeTexture(c, anisotropy, true);
+  // Subtle tire lanes
+  [w * 0.28, w * 0.72].forEach((cx) => {
+    const grad = ctx.createLinearGradient(cx - 56, 0, cx + 56, 0);
+    grad.addColorStop(0, 'rgba(15,17,20,0)');
+    grad.addColorStop(0.5, 'rgba(15,17,20,0.22)');
+    grad.addColorStop(1, 'rgba(15,17,20,0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(cx - 56, 0, 112, h);
   });
+
+  if (withCurbs) {
+    // Festive Ahmedabad saffron & white racing apex curbs
+    const curbW = 28;
+    const stripeH = 64;
+    for (let y = 0; y < h; y += stripeH) {
+      ctx.fillStyle = Math.floor(y / stripeH) % 2 === 0 ? '#ea580c' : '#f8fafc';
+      ctx.fillRect(0, y, curbW, stripeH);
+      ctx.fillRect(w - curbW, y, curbW, stripeH);
+    }
+    ctx.fillStyle = 'rgba(248,250,252,0.75)';
+    ctx.fillRect(curbW + 6, 0, 6, h);
+    ctx.fillRect(w - curbW - 12, 0, 6, h);
+  } else {
+    ctx.fillStyle = 'rgba(248,250,252,0.78)';
+    ctx.fillRect(14, 0, 7, h);
+    ctx.fillRect(w - 21, 0, 7, h);
+  }
+
+  // Center dashed line
+  ctx.fillStyle = withCurbs ? 'rgba(254,240,138,0.85)' : 'rgba(248,250,252,0.82)';
+  for (let y = 20; y < h; y += 128) {
+    ctx.fillRect(w / 2 - 5, y, 10, 72);
+  }
+
+  return c;
 }
 
-function buildTaxiCheckerCanvas(): HTMLCanvasElement {
+function buildPromenadeCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f5b800';
-  ctx.fillRect(0, 0, 256, 64);
+  const rand = makeRand(919);
 
-  const size = 16;
-  for (let row = 0; row < 2; row++) {
-    for (let col = 0; col < 16; col++) {
-      const dark = (row + col) % 2 === 0;
-      ctx.fillStyle = dark ? '#111111' : '#ffffff';
-      ctx.fillRect(col * size, 16 + row * size, size, size);
+  // Warm Sabarmati Riverfront sandstone/terracotta pavers
+  ctx.fillStyle = '#c2a68a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const cell = 64;
+  for (let y = 0; y < 512; y += cell) {
+    for (let x = 0; x < 512; x += cell) {
+      const warm = (x / cell + y / cell) % 2 === 0;
+      ctx.fillStyle = warm ? '#cbb196' : '#ba9c80';
+      ctx.fillRect(x + 2, y + 2, cell - 4, cell - 4);
+      if (rand() < 0.25) {
+        ctx.fillStyle = 'rgba(180,83,9,0.12)';
+        ctx.fillRect(x + 4, y + 4, cell - 8, cell - 8);
+      }
     }
   }
   return c;
 }
 
-function buildBusSideCanvas(): HTMLCanvasElement {
+function buildWaterCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d')!;
+  const rand = makeRand(222);
+
+  ctx.fillStyle = '#1b6d91';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 420; i++) {
+    const x = rand() * 512;
+    const y = rand() * 512;
+    const len = 24 + rand() * 75;
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(220,244,255,0.22)' : 'rgba(12,50,74,0.28)';
+    ctx.fillRect(x, y, 3, len);
+  }
+  return c;
+}
+
+function buildPolFacade(
+  baseHex: string,
+  trimHex: string,
+  style: 'sandstone' | 'terracotta' | 'glass',
+  anisotropy: number,
+  seed: number,
+): FacadeSet {
+  const w = 512;
+  const h = 512;
+  const a = document.createElement('canvas');
+  a.width = w;
+  a.height = h;
+  const ctx = a.getContext('2d')!;
+
+  const e = document.createElement('canvas');
+  e.width = w;
+  e.height = h;
+  const ectx = e.getContext('2d')!;
+  ectx.fillStyle = '#000000';
+  ectx.fillRect(0, 0, w, h);
+
+  const rand = makeRand(seed);
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, w, h);
+
+  const cols = style === 'glass' ? 8 : 5;
+  const rows = style === 'glass' ? 12 : 6;
+  const cw = w / cols;
+  const ch = h / rows;
+
+  for (let r = 0; r < rows; r++) {
+    // Traditional horizontal carved cornice bands on Pol houses
+    ctx.fillStyle = trimHex;
+    ctx.fillRect(0, r * ch, w, style === 'glass' ? 6 : 12);
+
+    for (let col = 0; col < cols; col++) {
+      const px = col * cw + (style === 'glass' ? 5 : 16);
+      const py = r * ch + (style === 'glass' ? 10 : 22);
+      const pw = cw - (style === 'glass' ? 10 : 32);
+      const ph = ch - (style === 'glass' ? 14 : 34);
+
+      if (style === 'glass') {
+        ctx.fillStyle = rand() > 0.5 ? '#4c799b' : '#2d4e6b';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.fillStyle = 'rgba(220,242,255,0.14)';
+        ctx.fillRect(px, py, pw * 0.35, ph);
+      } else {
+        // Arched wooden Pol window frame
+        ctx.fillStyle = '#3b2418';
+        ctx.fillRect(px - 3, py - 3, pw + 6, ph + 6);
+        ctx.fillStyle = '#251a14';
+        ctx.fillRect(px, py, pw, ph);
+        // Wooden lattice bars
+        ctx.fillStyle = '#6c4228';
+        ctx.fillRect(px + pw / 2 - 2, py, 4, ph);
+        ctx.fillRect(px, py + ph / 2 - 2, pw, 4);
+      }
+
+      if (rand() < (style === 'glass' ? 0.35 : 0.45)) {
+        ectx.fillStyle = style === 'glass' ? '#ffe7b8' : '#ffc973';
+        ectx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
+      }
+    }
+  }
+
+  return {
+    map: finalizeTexture(a, anisotropy, true, 1, 1),
+    emissiveMap: finalizeTexture(e, anisotropy, true, 1, 1),
+    roughness: style === 'glass' ? 0.25 : 0.85,
+    metalness: style === 'glass' ? 0.68 : 0.04,
+  };
+}
+
+function buildShopSign(brand: ShopBrand, anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+
+  ctx.fillStyle = brand.bg;
+  ctx.fillRect(0, 0, 512, 160);
+
+  // Festive double border
+  ctx.strokeStyle = brand.accent;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 496, 144);
+  ctx.lineWidth = 2;
+  ctx.strokeRect(20, 20, 472, 120);
+
+  // Drawn jalebi spiral icon badge on left & right sides
+  const drawJalebi = (cx: number, cy: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = '#fb923c';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    for (let t = 0; t < Math.PI * 5; t += 0.2) {
+      const r = t * 1.45;
+      const x = Math.cos(t) * r;
+      const y = Math.sin(t) * r;
+      if (t === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawJalebi(56, 80);
+  drawJalebi(456, 80);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(brand.title, 256, 66);
+
+  ctx.fillStyle = brand.accent;
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText(brand.sub, 256, 112);
+
+  return finalizeTexture(c, anisotropy, true);
+}
+
+function buildAwningTexture(aColor: string, bColor: string, anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const stripeW = 32;
+  for (let x = 0; x < 256; x += stripeW) {
+    ctx.fillStyle = (x / stripeW) % 2 === 0 ? aColor : bColor;
+    ctx.fillRect(x, 0, stripeW, 128);
+  }
+  return finalizeTexture(c, anisotropy, true);
+}
+
+/**
+ * Hand-painted authentic Ahmedabad street food display counter showing trays of
+ * bright orange jalebi swirls, golden fafda strips, and green chili / chutney bowls!
+ */
+function buildFoodCounterTexture(anisotropy: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Warm illuminated interior glass showcase background
+  ctx.fillStyle = '#451a03';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Steel shelf counter top
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(0, 148, 512, 108);
+  ctx.fillStyle = '#94a3b8';
+  ctx.fillRect(0, 148, 512, 12);
+
+  // Tray 1: Bright orange Jalebi spirals
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(28, 72, 198, 80);
+  ctx.fillStyle = '#f97316';
+  for (let j = 0; j < 10; j++) {
+    const cx = 54 + (j % 5) * 36;
+    const cy = 96 + Math.floor(j / 5) * 32;
+    ctx.strokeStyle = j % 2 === 0 ? '#fb923c' : '#ea580c';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Tray 2: Golden crispy Fafda strips + green chutney bowl
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fillRect(262, 72, 222, 80);
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#eab308' : '#facc15';
+    ctx.fillRect(276 + i * 24, 86 + (i % 2) * 8, 16, 54);
+  }
+
+  // Steel chutney & papaya sambharo bowls on top edge
+  ctx.fillStyle = '#22c55e';
+  ctx.beginPath();
+  ctx.arc(246, 136, 14, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm front signage stripe on steel counter
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(0, 180, 512, 54);
+  ctx.fillStyle = '#fef9c3';
+  ctx.font = 'bold 28px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('GARAM JALEBI  ·  FAFDA  ·  CHAI', 256, 207);
+
+  return finalizeTexture(c, anisotropy, true);
+}
+
+function buildBrtsBusCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 192;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#e8edf2';
+  ctx.fillStyle = '#f8fafc';
   ctx.fillRect(0, 0, 512, 192);
 
-  // Iconic blue MTA-inspired stripe
-  ctx.fillStyle = '#1d4ed8';
-  ctx.fillRect(0, 128, 512, 26);
-
-  // Dark lower skirt
+  // Iconic Ahmedabad Janmarg saffron & red stripe
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(0, 122, 512, 26);
+  ctx.fillStyle = '#0284c7';
+  ctx.fillRect(0, 148, 512, 14);
   ctx.fillStyle = '#334155';
   ctx.fillRect(0, 166, 512, 26);
 
-  // Tinted passenger windows
-  ctx.fillStyle = '#182230';
+  ctx.fillStyle = '#1e293b';
   for (let i = 0; i < 6; i++) {
     ctx.fillRect(18 + i * 79, 24, 68, 86);
   }
   return c;
 }
 
-function buildBarricadeCanvas(): HTMLCanvasElement {
+function buildStartFinishBannerCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 64;
+  c.width = 512;
+  c.height = 128;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#f8fafc';
-  ctx.fillRect(0, 0, 256, 64);
 
-  ctx.fillStyle = '#ea580c';
-  for (let x = -64; x < 320; x += 56) {
-    ctx.beginPath();
-    ctx.moveTo(x, 0);
-    ctx.lineTo(x + 28, 0);
-    ctx.lineTo(x + 28 + 32, 64);
-    ctx.lineTo(x + 32, 64);
-    ctx.closePath();
-    ctx.fill();
+  // Checkered sides
+  const sz = 24;
+  for (let y = 0; y < 128; y += sz) {
+    for (let x = 0; x < 72; x += sz) {
+      ctx.fillStyle = (x / sz + y / sz) % 2 === 0 ? '#ffffff' : '#0f172a';
+      ctx.fillRect(x, y, sz, sz);
+      ctx.fillRect(512 - 72 + x, y, sz, sz);
+    }
   }
+  ctx.fillStyle = '#ea580c';
+  ctx.fillRect(72, 0, 368, 128);
+  ctx.fillStyle = '#fef9c3';
+  ctx.font = 'bold 34px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('SABARMATI GP', 256, 48);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 18px sans-serif';
+  ctx.fillText('AHMEDABAD RIVERFRONT', 256, 88);
   return c;
 }
 
-function buildRadialCanvas(size: number, innerColor: string, outerColor: string): HTMLCanvasElement {
+function buildContactShadowCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas');
-  c.width = size;
-  c.height = size;
+  c.width = 128;
+  c.height = 128;
   const ctx = c.getContext('2d')!;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, innerColor);
-  grad.addColorStop(1, outerColor);
+  const grad = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  grad.addColorStop(0, 'rgba(0,0,0,0.65)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
+  ctx.fillRect(0, 0, 128, 128);
   return c;
 }
 
@@ -547,14 +429,13 @@ export function createSkyTexture(palette: TimePalette): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
-  // Subtle sun disc glow for golden hour
-  if (palette.skyHorizon === '#e99e63') {
-    const sg = ctx.createRadialGradient(256, 175, 4, 256, 175, 95);
-    sg.addColorStop(0, 'rgba(255, 240, 200, 0.92)');
-    sg.addColorStop(0.35, 'rgba(255, 185, 105, 0.42)');
-    sg.addColorStop(1, 'rgba(255, 150, 75, 0)');
+  if (palette.skyHorizon === '#f4a964') {
+    const sg = ctx.createRadialGradient(256, 172, 6, 256, 172, 105);
+    sg.addColorStop(0, 'rgba(255,244,205,0.92)');
+    sg.addColorStop(0.4, 'rgba(255,180,96,0.38)');
+    sg.addColorStop(1, 'rgba(255,140,60,0)');
     ctx.fillStyle = sg;
-    ctx.fillRect(140, 70, 232, 210);
+    ctx.fillRect(140, 62, 232, 220);
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -563,56 +444,68 @@ export function createSkyTexture(palette: TimePalette): THREE.CanvasTexture {
   return tex;
 }
 
-export function createProceduralTextureLibrary(anisotropy: number): ProceduralTextureLibrary {
-  const roadTwoWay = finalizeTexture(buildRoadCanvas(true), anisotropy, true);
-  const roadOneWay = finalizeTexture(buildRoadCanvas(false), anisotropy, true);
-  const sidewalk = finalizeTexture(buildSidewalkCanvas(), anisotropy, true, 1, 8);
-  const facades = {
-    artDeco: buildFacade('artDeco', anisotropy, 101),
-    glass: buildFacade('glass', anisotropy, 202),
-    granite: buildFacade('granite', anisotropy, 303),
-    brick: buildFacade('brick', anisotropy, 404),
-  };
-  const billboards = buildBillboards(anisotropy);
-  const taxiChecker = finalizeTexture(buildTaxiCheckerCanvas(), anisotropy, true);
-  const busSide = finalizeTexture(buildBusSideCanvas(), anisotropy, true);
-  const barricade = finalizeTexture(buildBarricadeCanvas(), anisotropy, true);
-  const contactShadow = finalizeTexture(
-    buildRadialCanvas(128, 'rgba(0,0,0,0.62)', 'rgba(0,0,0,0)'),
-    1,
-    true,
-  );
-  const steamPuff = finalizeTexture(
-    buildRadialCanvas(128, 'rgba(235,240,248,0.65)', 'rgba(235,240,248,0)'),
-    1,
-    true,
-  );
+export function createProceduralTextureLibrary(
+  anisotropy: number,
+  shops: ShopBrand[],
+): ProceduralTextureLibrary {
+  const roadRace = finalizeTexture(buildRoadCanvas(true), anisotropy, true, 1, 1);
+  roadRace.wrapS = THREE.RepeatWrapping;
+  roadRace.wrapT = THREE.RepeatWrapping;
+
+  const roadCity = finalizeTexture(buildRoadCanvas(false), anisotropy, true, 1, 1);
+  roadCity.wrapS = THREE.RepeatWrapping;
+  roadCity.wrapT = THREE.RepeatWrapping;
+
+  const promenade = finalizeTexture(buildPromenadeCanvas(), anisotropy, true, 4, 4);
+  const water = finalizeTexture(buildWaterCanvas(), anisotropy, true, 6, 14);
+  water.wrapS = THREE.RepeatWrapping;
+  water.wrapT = THREE.RepeatWrapping;
+
+  const polSandstone = buildPolFacade('#d4b48c', '#b38b62', 'sandstone', anisotropy, 11);
+  const polTerracotta = buildPolFacade('#c87654', '#9e5338', 'terracotta', anisotropy, 22);
+  const modernGlass = buildPolFacade('#6e8ea8', '#334155', 'glass', anisotropy, 33);
+
+  const shopSigns = new Map<string, THREE.CanvasTexture>();
+  const shopAwnings = new Map<string, THREE.CanvasTexture>();
+  shops.forEach((s) => {
+    shopSigns.set(s.id, buildShopSign(s, anisotropy));
+    shopAwnings.set(s.id, buildAwningTexture(s.awningA, s.awningB, anisotropy));
+  });
+
+  const foodCounter = buildFoodCounterTexture(anisotropy);
+  const brtsBusSide = finalizeTexture(buildBrtsBusCanvas(), anisotropy, true);
+  const startFinishBanner = finalizeTexture(buildStartFinishBannerCanvas(), anisotropy, true);
+  const contactShadow = finalizeTexture(buildContactShadowCanvas(), 1, true);
 
   return {
-    roadTwoWay,
-    roadOneWay,
-    sidewalk,
-    facades,
-    billboards,
-    taxiChecker,
-    busSide,
-    barricade,
+    roadRace,
+    roadCity,
+    promenade,
+    water,
+    polSandstone,
+    polTerracotta,
+    modernGlass,
+    shopSigns,
+    shopAwnings,
+    foodCounter,
+    brtsBusSide,
+    startFinishBanner,
     contactShadow,
-    steamPuff,
     dispose() {
-      roadTwoWay.dispose();
-      roadOneWay.dispose();
-      sidewalk.dispose();
-      Object.values(facades).forEach((f) => {
+      roadRace.dispose();
+      roadCity.dispose();
+      promenade.dispose();
+      water.dispose();
+      [polSandstone, polTerracotta, modernGlass].forEach((f) => {
         f.map.dispose();
         f.emissiveMap.dispose();
       });
-      billboards.forEach((b) => b.dispose());
-      taxiChecker.dispose();
-      busSide.dispose();
-      barricade.dispose();
+      shopSigns.forEach((t) => t.dispose());
+      shopAwnings.forEach((t) => t.dispose());
+      foodCounter.dispose();
+      brtsBusSide.dispose();
+      startFinishBanner.dispose();
       contactShadow.dispose();
-      steamPuff.dispose();
     },
   };
 }
