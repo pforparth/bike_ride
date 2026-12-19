@@ -1,0 +1,6 @@
+{
+  "name": "Manhattan Run",
+  "description": "A 3D motorcycle driving game set on the bustling avenues of New York City.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
