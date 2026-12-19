@@ -12,9 +12,13 @@ export interface ProceduralTextureLibrary {
   roadRace: THREE.CanvasTexture;
   roadCity: THREE.CanvasTexture;
   promenade: THREE.CanvasTexture;
+  parkGrass: THREE.CanvasTexture;
   water: THREE.CanvasTexture;
+  waterNormal: THREE.CanvasTexture;
   polSandstone: FacadeSet;
   polTerracotta: FacadeSet;
+  polCream: FacadeSet;
+  polOchre: FacadeSet;
   modernGlass: FacadeSet;
   shopSigns: Map<string, THREE.CanvasTexture>;
   shopAwnings: Map<string, THREE.CanvasTexture>;
@@ -61,48 +65,62 @@ function buildRoadCanvas(withCurbs: boolean): HTMLCanvasElement {
   const ctx = c.getContext('2d')!;
   const rand = makeRand(withCurbs ? 4411 : 8822);
 
-  ctx.fillStyle = '#363940';
+  // Rich medium-dark asphalt with subtle warm-dust variation common on Indian avenues
+  ctx.fillStyle = '#32353c';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle weathered asphalt aggregate
-  for (let i = 0; i < 12000; i++) {
-    const v = 42 + Math.floor(rand() * 34);
-    ctx.fillStyle = `rgba(${v},${v + 1},${v + 3},0.35)`;
+  // Aggregate noise
+  for (let i = 0; i < 18000; i++) {
+    const v = 38 + Math.floor(rand() * 38);
+    ctx.fillStyle = `rgba(${v},${v + 1},${v + 2},0.38)`;
     ctx.fillRect(rand() * w, rand() * h, 2, 2);
   }
 
-  // Subtle tire lanes
+  // Subtle shoulder dust near curbs
+  const leftDust = ctx.createLinearGradient(0, 0, 80, 0);
+  leftDust.addColorStop(0, 'rgba(130,108,82,0.28)');
+  leftDust.addColorStop(1, 'rgba(130,108,82,0)');
+  ctx.fillStyle = leftDust;
+  ctx.fillRect(0, 0, 80, h);
+  const rightDust = ctx.createLinearGradient(w, 0, w - 80, 0);
+  rightDust.addColorStop(0, 'rgba(130,108,82,0.28)');
+  rightDust.addColorStop(1, 'rgba(130,108,82,0)');
+  ctx.fillStyle = rightDust;
+  ctx.fillRect(w - 80, 0, 80, h);
+
+  // Dark tire wear paths
   [w * 0.28, w * 0.72].forEach((cx) => {
-    const grad = ctx.createLinearGradient(cx - 56, 0, cx + 56, 0);
-    grad.addColorStop(0, 'rgba(15,17,20,0)');
-    grad.addColorStop(0.5, 'rgba(15,17,20,0.22)');
-    grad.addColorStop(1, 'rgba(15,17,20,0)');
+    const grad = ctx.createLinearGradient(cx - 64, 0, cx + 64, 0);
+    grad.addColorStop(0, 'rgba(10,12,15,0)');
+    grad.addColorStop(0.5, 'rgba(10,12,15,0.34)');
+    grad.addColorStop(1, 'rgba(10,12,15,0)');
     ctx.fillStyle = grad;
-    ctx.fillRect(cx - 56, 0, 112, h);
+    ctx.fillRect(cx - 64, 0, 128, h);
   });
 
   if (withCurbs) {
-    // Festive Ahmedabad saffron & white racing apex curbs
-    const curbW = 28;
+    // Bold saffron & white Ahmedabad Grand Prix apex curbs
+    const curbW = 34;
     const stripeH = 64;
     for (let y = 0; y < h; y += stripeH) {
       ctx.fillStyle = Math.floor(y / stripeH) % 2 === 0 ? '#ea580c' : '#f8fafc';
       ctx.fillRect(0, y, curbW, stripeH);
       ctx.fillRect(w - curbW, y, curbW, stripeH);
     }
-    ctx.fillStyle = 'rgba(248,250,252,0.75)';
-    ctx.fillRect(curbW + 6, 0, 6, h);
-    ctx.fillRect(w - curbW - 12, 0, 6, h);
+    ctx.fillStyle = 'rgba(248,250,252,0.9)';
+    ctx.fillRect(curbW + 8, 0, 8, h);
+    ctx.fillRect(w - curbW - 16, 0, 8, h);
   } else {
-    ctx.fillStyle = 'rgba(248,250,252,0.78)';
-    ctx.fillRect(14, 0, 7, h);
-    ctx.fillRect(w - 21, 0, 7, h);
+    // Crisp solid white edge markings
+    ctx.fillStyle = 'rgba(248,250,252,0.88)';
+    ctx.fillRect(16, 0, 10, h);
+    ctx.fillRect(w - 26, 0, 10, h);
   }
 
-  // Center dashed line
-  ctx.fillStyle = withCurbs ? 'rgba(254,240,138,0.85)' : 'rgba(248,250,252,0.82)';
-  for (let y = 20; y < h; y += 128) {
-    ctx.fillRect(w / 2 - 5, y, 10, 72);
+  // Crisp bold center lane dashes
+  ctx.fillStyle = withCurbs ? 'rgba(254,240,138,0.92)' : 'rgba(250,204,21,0.88)';
+  for (let y = 16; y < h; y += 128) {
+    ctx.fillRect(w / 2 - 7, y, 14, 78);
   }
 
   return c;
@@ -134,6 +152,21 @@ function buildPromenadeCanvas(): HTMLCanvasElement {
   return c;
 }
 
+function buildParkGrassCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const rand = makeRand(313);
+  ctx.fillStyle = '#4e733b';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4200; i++) {
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(98,138,66,0.34)' : 'rgba(56,82,42,0.32)';
+    ctx.fillRect(rand() * 256, rand() * 256, 3, 5);
+  }
+  return c;
+}
+
 function buildWaterCanvas(): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -141,16 +174,97 @@ function buildWaterCanvas(): HTMLCanvasElement {
   const ctx = c.getContext('2d')!;
   const rand = makeRand(222);
 
-  ctx.fillStyle = '#1b6d91';
+  // Crisp blue river cross-section depth gradient (bright cerulean banks -> rich royal blue channel)
+  const depthGrad = ctx.createLinearGradient(0, 0, 512, 0);
+  depthGrad.addColorStop(0, '#38bdf8');
+  depthGrad.addColorStop(0.14, '#0284c7');
+  depthGrad.addColorStop(0.5, '#035388');
+  depthGrad.addColorStop(0.86, '#0284c7');
+  depthGrad.addColorStop(1, '#38bdf8');
+  ctx.fillStyle = depthGrad;
   ctx.fillRect(0, 0, 512, 512);
 
+  // Soft layered organic current ribbons & sunlit caustics (tileable vertically via wrap draw)
+  for (let i = 0; i < 240; i++) {
+    const cx = rand() * 512;
+    const cy = rand() * 512;
+    const rw = 14 + rand() * 44;
+    const rh = 28 + rand() * 88;
+    const light = rand() > 0.48;
+    const col = light ? 'rgba(186,230,253,0.16)' : 'rgba(7,34,54,0.22)';
+    ctx.fillStyle = col;
+    [-512, 0, 512].forEach((oy) => {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + oy, rw, rh, (rand() - 0.5) * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Fine bright sun-glint crest ripples
   for (let i = 0; i < 420; i++) {
     const x = rand() * 512;
     const y = rand() * 512;
-    const len = 24 + rand() * 75;
-    ctx.fillStyle = rand() > 0.45 ? 'rgba(220,244,255,0.22)' : 'rgba(12,50,74,0.28)';
-    ctx.fillRect(x, y, 3, len);
+    const w = 18 + rand() * 58;
+    ctx.fillStyle = rand() > 0.35 ? 'rgba(224,246,255,0.22)' : 'rgba(255,232,190,0.16)';
+    ctx.fillRect(x, y, w, 2.2);
   }
+
+  // Subtle soft foam streaks hugging both river banks
+  for (let side = 0; side < 2; side++) {
+    const bx = side === 0 ? 0 : 492;
+    for (let i = 0; i < 90; i++) {
+      const y = rand() * 512;
+      ctx.fillStyle = 'rgba(240,249,255,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(bx + rand() * 20, y, 4 + rand() * 7, 12 + rand() * 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  return c;
+}
+
+/**
+ * Generates a tileable tangent-space normal map from seamless layered sine wave ripples
+ * so specular sunlight glints realistically across flowing Sabarmati water.
+ */
+function buildWaterNormalCanvas(): HTMLCanvasElement {
+  const size = 256;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  const hAt = (x: number, y: number) => {
+    const u = (x / size) * Math.PI * 2;
+    const v = (y / size) * Math.PI * 2;
+    return (
+      Math.sin(u * 4 + v * 2) * 0.35 +
+      Math.sin(u * 7 - v * 5) * 0.22 +
+      Math.sin(u * 2 + v * 9) * 0.25 +
+      Math.cos(u * 11 + v * 6) * 0.14 +
+      Math.sin(u * 5 - v * 12) * 0.12
+    );
+  };
+
+  const strength = 2.6;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (hAt(x + 1, y) - hAt(x - 1, y)) * strength;
+      const dy = (hAt(x, y + 1) - hAt(x, y - 1)) * strength;
+      const invLen = 1 / Math.sqrt(dx * dx + dy * dy + 1);
+      const nx = -dx * invLen;
+      const ny = -dy * invLen;
+      const nz = invLen;
+      const idx = (y * size + x) * 4;
+      data[idx] = Math.floor((nx * 0.5 + 0.5) * 255);
+      data[idx + 1] = Math.floor((ny * 0.5 + 0.5) * 255);
+      data[idx + 2] = Math.floor((nz * 0.5 + 0.5) * 255);
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
   return c;
 }
 
@@ -179,41 +293,97 @@ function buildPolFacade(
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, w, h);
 
+  // Authentic plaster/masonry grain & vertical weathering streaks
+  for (let i = 0; i < 6500; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,248,236,0.06)' : 'rgba(40,26,18,0.07)';
+    ctx.fillRect(rand() * w, rand() * h, 4, 4);
+  }
+
   const cols = style === 'glass' ? 8 : 5;
   const rows = style === 'glass' ? 12 : 6;
   const cw = w / cols;
   const ch = h / rows;
 
   for (let r = 0; r < rows; r++) {
-    // Traditional horizontal carved cornice bands on Pol houses
+    // Deep cornice shadow under each floor slab
+    const shadowGrad = ctx.createLinearGradient(0, r * ch, 0, r * ch + 22);
+    shadowGrad.addColorStop(0, 'rgba(20,14,10,0.34)');
+    shadowGrad.addColorStop(1, 'rgba(20,14,10,0)');
+    ctx.fillStyle = shadowGrad;
+    ctx.fillRect(0, r * ch, w, 22);
+
     ctx.fillStyle = trimHex;
-    ctx.fillRect(0, r * ch, w, style === 'glass' ? 6 : 12);
+    ctx.fillRect(0, r * ch, w, style === 'glass' ? 6 : 11);
 
     for (let col = 0; col < cols; col++) {
-      const px = col * cw + (style === 'glass' ? 5 : 16);
-      const py = r * ch + (style === 'glass' ? 10 : 22);
-      const pw = cw - (style === 'glass' ? 10 : 32);
-      const ph = ch - (style === 'glass' ? 14 : 34);
+      const px = col * cw + (style === 'glass' ? 4 : 15);
+      const py = r * ch + (style === 'glass' ? 9 : 21);
+      const pw = cw - (style === 'glass' ? 8 : 30);
+      const ph = ch - (style === 'glass' ? 12 : 34);
 
       if (style === 'glass') {
-        ctx.fillStyle = rand() > 0.5 ? '#4c799b' : '#2d4e6b';
+        const gGrad = ctx.createLinearGradient(px, py, px + pw, py + ph);
+        gGrad.addColorStop(0, rand() > 0.5 ? '#5b8fb2' : '#3d6382');
+        gGrad.addColorStop(0.55, '#253c52');
+        gGrad.addColorStop(1, '#1c2f42');
+        ctx.fillStyle = gGrad;
         ctx.fillRect(px, py, pw, ph);
-        ctx.fillStyle = 'rgba(220,242,255,0.14)';
-        ctx.fillRect(px, py, pw * 0.35, ph);
+        // Diagonal sky reflection highlight
+        ctx.fillStyle = 'rgba(224,244,255,0.18)';
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(px + pw * 0.65, py);
+        ctx.lineTo(px, py + ph * 0.65);
+        ctx.closePath();
+        ctx.fill();
+        // Aluminum mullion
+        ctx.strokeStyle = '#1e293b';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px, py, pw, ph);
       } else {
-        // Arched wooden Pol window frame
-        ctx.fillStyle = '#3b2418';
-        ctx.fillRect(px - 3, py - 3, pw + 6, ph + 6);
-        ctx.fillStyle = '#251a14';
+        // Projecting concrete/stone sunshade (chajja) drop shadow
+        ctx.fillStyle = 'rgba(28,18,12,0.32)';
+        ctx.fillRect(px - 5, py + 4, pw + 10, 12);
+
+        // Carved sandstone/wood outer surround
+        ctx.fillStyle = '#e6d5be';
+        ctx.fillRect(px - 4, py - 4, pw + 8, ph + 8);
+        ctx.fillStyle = '#472d1c';
+        ctx.fillRect(px - 1, py - 1, pw + 2, ph + 2);
+
+        // Deep interior glass recess with subtle reflection
+        const winGrad = ctx.createLinearGradient(px, py, px, py + ph);
+        winGrad.addColorStop(0, '#18202c');
+        winGrad.addColorStop(1, '#2b323d');
+        ctx.fillStyle = winGrad;
         ctx.fillRect(px, py, pw, ph);
-        // Wooden lattice bars
-        ctx.fillStyle = '#6c4228';
+
+        // Wooden Gujarati Pol shutter/grille crossbars
+        ctx.fillStyle = style === 'sandstone' ? '#7c4d2e' : '#3a5a52';
         ctx.fillRect(px + pw / 2 - 2, py, 4, ph);
-        ctx.fillRect(px, py + ph / 2 - 2, pw, 4);
+        ctx.fillRect(px, py + ph * 0.45 - 2, pw, 4);
+
+        // Subtle interior curtain/blind hint for lived-in realism
+        if (rand() < 0.35) {
+          ctx.fillStyle = 'rgba(244,228,198,0.22)';
+          ctx.fillRect(px + 2, py + 2, pw * 0.35, ph - 4);
+        }
+
+        // Window sill ledge
+        ctx.fillStyle = trimHex;
+        ctx.fillRect(px - 7, py + ph, pw + 14, 6);
+
+        // Occasional exterior AC condenser unit
+        if (rand() < 0.24) {
+          ctx.fillStyle = '#cbd5e1';
+          ctx.fillRect(px + pw - 16, py + ph - 14, 18, 12);
+          ctx.fillStyle = '#475569';
+          ctx.fillRect(px + pw - 14, py + ph - 12, 9, 8);
+        }
       }
 
-      if (rand() < (style === 'glass' ? 0.35 : 0.45)) {
-        ectx.fillStyle = style === 'glass' ? '#ffe7b8' : '#ffc973';
+      if (rand() < (style === 'glass' ? 0.36 : 0.42)) {
+        ectx.fillStyle = style === 'glass' ? '#ffe9be' : '#ffc973';
         ectx.fillRect(px + 2, py + 2, pw - 4, ph - 4);
       }
     }
@@ -222,8 +392,8 @@ function buildPolFacade(
   return {
     map: finalizeTexture(a, anisotropy, true, 1, 1),
     emissiveMap: finalizeTexture(e, anisotropy, true, 1, 1),
-    roughness: style === 'glass' ? 0.25 : 0.85,
-    metalness: style === 'glass' ? 0.68 : 0.04,
+    roughness: style === 'glass' ? 0.24 : 0.86,
+    metalness: style === 'glass' ? 0.72 : 0.04,
   };
 }
 
@@ -438,6 +608,25 @@ export function createSkyTexture(palette: TimePalette): THREE.CanvasTexture {
     ctx.fillRect(140, 62, 232, 220);
   }
 
+  // Soft wispy atmospheric clouds (warm-tinted golden hour, crisp white daytime, muted slate night)
+  const rand = makeRand(palette.skyHorizon === '#f4a964' ? 501 : palette.skyTop === '#0f172a' ? 707 : 606);
+  const isNight = palette.fogColor < 0x202030;
+  const cloudColor = isNight
+    ? 'rgba(148,163,184,0.08)'
+    : palette.skyHorizon === '#f4a964'
+      ? 'rgba(255,214,170,0.28)'
+      : 'rgba(255,255,255,0.32)';
+  ctx.fillStyle = cloudColor;
+  for (let i = 0; i < 24; i++) {
+    const cx = rand() * 512;
+    const cy = 48 + rand() * 98;
+    const rw = 26 + rand() * 58;
+    const rh = 6 + rand() * 14;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
@@ -457,12 +646,19 @@ export function createProceduralTextureLibrary(
   roadCity.wrapT = THREE.RepeatWrapping;
 
   const promenade = finalizeTexture(buildPromenadeCanvas(), anisotropy, true, 4, 4);
-  const water = finalizeTexture(buildWaterCanvas(), anisotropy, true, 6, 14);
-  water.wrapS = THREE.RepeatWrapping;
+  const parkGrass = finalizeTexture(buildParkGrassCanvas(), anisotropy, true, 3, 18);
+  const water = finalizeTexture(buildWaterCanvas(), anisotropy, true, 1, 10);
+  water.wrapS = THREE.ClampToEdgeWrapping;
   water.wrapT = THREE.RepeatWrapping;
+
+  const waterNormal = finalizeTexture(buildWaterNormalCanvas(), anisotropy, false, 4, 16);
+  waterNormal.wrapS = THREE.RepeatWrapping;
+  waterNormal.wrapT = THREE.RepeatWrapping;
 
   const polSandstone = buildPolFacade('#d4b48c', '#b38b62', 'sandstone', anisotropy, 11);
   const polTerracotta = buildPolFacade('#c87654', '#9e5338', 'terracotta', anisotropy, 22);
+  const polCream = buildPolFacade('#e8dcc6', '#c2a684', 'sandstone', anisotropy, 44);
+  const polOchre = buildPolFacade('#d9a45b', '#a87433', 'terracotta', anisotropy, 55);
   const modernGlass = buildPolFacade('#6e8ea8', '#334155', 'glass', anisotropy, 33);
 
   const shopSigns = new Map<string, THREE.CanvasTexture>();
@@ -481,9 +677,13 @@ export function createProceduralTextureLibrary(
     roadRace,
     roadCity,
     promenade,
+    parkGrass,
     water,
+    waterNormal,
     polSandstone,
     polTerracotta,
+    polCream,
+    polOchre,
     modernGlass,
     shopSigns,
     shopAwnings,
@@ -495,8 +695,10 @@ export function createProceduralTextureLibrary(
       roadRace.dispose();
       roadCity.dispose();
       promenade.dispose();
+      parkGrass.dispose();
       water.dispose();
-      [polSandstone, polTerracotta, modernGlass].forEach((f) => {
+      waterNormal.dispose();
+      [polSandstone, polTerracotta, polCream, polOchre, modernGlass].forEach((f) => {
         f.map.dispose();
         f.emissiveMap.dispose();
       });

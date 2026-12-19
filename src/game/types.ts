@@ -6,6 +6,56 @@ export type TimeOfDay = 'golden' | 'day' | 'night';
 
 export type CameraMode = 'chase' | 'low' | 'cockpit';
 
+export type BikeVariantId = 'splendor' | 'passion' | 'cbz';
+
+export interface BikeVariantSpec {
+  id: BikeVariantId;
+  name: string;
+  tagline: string;
+  price: number;
+  speedMult: number;
+  accelMult: number;
+  turnMult: number;
+  nitroRegenMult: number;
+  maxArmor: number;
+}
+
+export const BIKE_VARIANTS: BikeVariantSpec[] = [
+  {
+    id: 'splendor',
+    name: 'Splendor+',
+    tagline: 'Classic 100cc legend',
+    price: 0,
+    speedMult: 1.0,
+    accelMult: 1.0,
+    turnMult: 1.0,
+    nitroRegenMult: 1.0,
+    maxArmor: 3,
+  },
+  {
+    id: 'passion',
+    name: 'Passion Plus',
+    tagline: 'Sporty cowl · Quick pick',
+    price: 250,
+    speedMult: 1.1,
+    accelMult: 1.18,
+    turnMult: 1.08,
+    nitroRegenMult: 1.15,
+    maxArmor: 3,
+  },
+  {
+    id: 'cbz',
+    name: 'CBZ Xtreme',
+    tagline: 'Muscle tank · Tough 150cc',
+    price: 600,
+    speedMult: 1.22,
+    accelMult: 1.28,
+    turnMult: 1.12,
+    nitroRegenMult: 1.38,
+    maxArmor: 4,
+  },
+];
+
 export interface BikePaint {
   id: string;
   label: string;
@@ -18,40 +68,40 @@ export interface BikePaint {
 
 export const BIKE_PAINTS: BikePaint[] = [
   {
-    id: 'saffron-orange',
-    label: 'Jalebi Saffron',
-    hex: 0xf97316,
-    css: '#f97316',
+    id: 'jet-black',
+    label: 'Classic Black',
+    hex: 0x1c2026,
+    css: '#1c2026',
     metalness: 0.45,
+    roughness: 0.24,
+    clearcoat: 1.0,
+  },
+  {
+    id: 'candy-red',
+    label: 'Candy Red',
+    hex: 0xb91c1c,
+    css: '#b91c1c',
+    metalness: 0.52,
     roughness: 0.22,
     clearcoat: 1.0,
   },
   {
-    id: 'racing-red',
-    label: 'Kite Red',
-    hex: 0xdc2626,
-    css: '#dc2626',
-    metalness: 0.5,
+    id: 'royal-blue',
+    label: 'Hero Blue',
+    hex: 0x1d4ed8,
+    css: '#1d4ed8',
+    metalness: 0.58,
     roughness: 0.22,
     clearcoat: 1.0,
   },
   {
-    id: 'river-cobalt',
-    label: 'Sabarmati Blue',
-    hex: 0x0284c7,
-    css: '#0284c7',
-    metalness: 0.65,
-    roughness: 0.2,
-    clearcoat: 1.0,
-  },
-  {
-    id: 'stealth-carbon',
-    label: 'Stealth Carbon',
-    hex: 0x334155,
-    css: '#334155',
-    metalness: 0.35,
-    roughness: 0.54,
-    clearcoat: 0.2,
+    id: 'classic-silver',
+    label: 'Force Silver',
+    hex: 0xcbd5e1,
+    css: '#cbd5e1',
+    metalness: 0.72,
+    roughness: 0.24,
+    clearcoat: 0.9,
   },
 ];
 
@@ -71,9 +121,22 @@ export interface MinimapMarker {
   id: string;
   x: number;
   z: number;
-  kind: 'player' | 'rival' | 'shop' | 'landmark' | 'discovered';
+  kind: 'player' | 'rival' | 'shop' | 'landmark' | 'discovered' | 'target-pickup' | 'target-drop';
   heading?: number;
   label?: string;
+}
+
+export interface DeliveryOrder {
+  stage: 'pickup' | 'dropoff';
+  item: string;
+  pickupName: string;
+  dropName: string;
+  targetX: number;
+  targetZ: number;
+  timeLeftSec: number;
+  timeLimitSec: number;
+  rewardCoins: number;
+  distanceMeters: number;
 }
 
 export interface LandmarkDef {
@@ -165,10 +228,17 @@ export interface HudSnapshot {
   bestLapSec: number | null;
   bestRaceSec: number | null;
   isNewBest: boolean;
-  // Explore fields
+  // Explore & Chai/Nashta Delivery fields
   discoveredCount: number;
   totalLandmarks: number;
   distanceKm: number;
+  coins: number;
+  deliveriesDone: number;
+  deliveryStreak: number;
+  bestDeliveries: number;
+  activeOrder: DeliveryOrder | null;
+  unlockedVariants: BikeVariantId[];
+  variantId: BikeVariantId;
   // Shared
   crashReason: string;
   callout: CalloutEvent | null;
@@ -189,6 +259,7 @@ export interface GameConfig {
   mode: GameMode;
   timeOfDay: TimeOfDay;
   paintId: string;
+  variantId: BikeVariantId;
   cameraMode: CameraMode;
   muted: boolean;
 }
@@ -241,8 +312,8 @@ export const TIME_PALETTES: Record<TimeOfDay, TimePalette> = {
     windowGlow: 0.72,
     lampIntensity: 1.2,
     shopGlow: 0.95,
-    waterColor: 0x266485,
-    waterEmissive: 0x3b2a1e,
+    waterColor: 0x0ea5e9,
+    waterEmissive: 0x0c4a6e,
     exposure: 1.08,
     asphaltTint: 0x454952,
     asphaltRoughness: 0.76,
@@ -264,8 +335,8 @@ export const TIME_PALETTES: Record<TimeOfDay, TimePalette> = {
     windowGlow: 0.08,
     lampIntensity: 0.0,
     shopGlow: 0.35,
-    waterColor: 0x0d7fb5,
-    waterEmissive: 0x052838,
+    waterColor: 0x0284c7,
+    waterEmissive: 0x075985,
     exposure: 1.04,
     asphaltTint: 0x4d5159,
     asphaltRoughness: 0.84,
@@ -287,8 +358,8 @@ export const TIME_PALETTES: Record<TimeOfDay, TimePalette> = {
     windowGlow: 1.5,
     lampIntensity: 2.2,
     shopGlow: 1.45,
-    waterColor: 0x0b2540,
-    waterEmissive: 0x0c1a2e,
+    waterColor: 0x1d4ed8,
+    waterEmissive: 0x0c2d6b,
     exposure: 1.15,
     asphaltTint: 0x2d323e,
     asphaltRoughness: 0.52,

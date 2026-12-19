@@ -5,6 +5,8 @@ import {
   buildAutoRickshaw,
   buildBrtsBus,
   buildCityCar,
+  buildDeliveryBeacon,
+  buildGuideArrow,
   buildPlayerBike,
   type PlayerBikeRig,
 } from './models';
@@ -16,13 +18,17 @@ import {
 import {
   AHMEDABAD_SHOPS,
   BIKE_PAINTS,
+  BIKE_VARIANTS,
   MAX_BOOST_SPEED,
   MAX_NORMAL_SPEED,
   MPS_TO_MPH,
   RACE_TOTAL_LAPS,
   TIME_PALETTES,
+  type BikeVariantId,
+  type BikeVariantSpec,
   type CalloutEvent,
   type CameraMode,
+  type DeliveryOrder,
   type GameConfig,
   type GameMode,
   type GamePhase,
@@ -33,12 +39,27 @@ import {
 import {
   buildExploreWorld,
   buildRaceWorld,
+  type DeliverySpot,
   type ExploreWorldData,
   type RaceWorldData,
 } from './worldBuilder';
 
 const BEST_RACE_KEY = 'amdavad-ride-best-race-v1';
 const BEST_LAP_KEY = 'amdavad-ride-best-lap-v1';
+const COINS_KEY = 'amdavad-ride-coins-v1';
+const UNLOCKED_VARIANTS_KEY = 'amdavad-ride-unlocked-variants-v1';
+const SELECTED_VARIANT_KEY = 'amdavad-ride-variant-v1';
+const BEST_DELIVERIES_KEY = 'amdavad-ride-best-deliveries-v1';
+
+const CHAI_NASHTA_ITEMS = [
+  'Hot Jalebi-Fafda Box',
+  'Cutting Chai Flask',
+  'Khaman & Dhokla Pack',
+  'Maska Bun & Adrak Chai',
+  'Garam Gathiya Pack',
+];
+
+const RACE_PAYOUTS = [180, 120, 80, 50];
 
 interface RivalRacer {
   rig: PlayerBikeRig;
@@ -109,10 +130,12 @@ export class AhmedabadBikeGame {
   private skyMesh: THREE.Mesh;
   private skyTex: THREE.CanvasTexture | null = null;
   private lampBulbMat: THREE.MeshStandardMaterial;
-  private waterMat: THREE.MeshStandardMaterial;
+  private waterMat: THREE.MeshPhysicalMaterial;
   private facadeMats: {
     sandstone: THREE.MeshStandardMaterial;
     terracotta: THREE.MeshStandardMaterial;
+    cream: THREE.MeshStandardMaterial;
+    ochre: THREE.MeshStandardMaterial;
     glass: THREE.MeshStandardMaterial;
   };
   private bikeLight: THREE.SpotLight;
@@ -138,13 +161,18 @@ export class AhmedabadBikeGame {
   private wheelieAngle = 0;
   private wheelSpin = 0;
   private nitro = 80;
-  private readonly maxArmor = 3;
+  private maxArmor = 3;
   private armor = 3;
   private invulnTimer = 0;
   private isBoosting = false;
   private wasBoosting = false;
   private topSpeedMph = 0;
   private distanceMeters = 0;
+
+  // Persistent progression & unlockable Hero Honda variants
+  private coins = 0;
+  private unlockedVariants = new Set<BikeVariantId>(['splendor']);
+  private bestDeliveries = 0;
 
   // Race state
   private playerTrackT = 0;
@@ -157,8 +185,16 @@ export class AhmedabadBikeGame {
   private isNewBest = false;
   private racePosition = 1;
 
-  // Explore state
+  // Explore & Chai/Nashta Delivery state
   private discovered = new Set<string>();
+  private deliveriesDone = 0;
+  private deliveryStreak = 0;
+  private activeOrder: DeliveryOrder | null = null;
+  private currentPickup: DeliverySpot | null = null;
+  private currentDropoff: DeliverySpot | null = null;
+  private lastPickupId = '';
+  private deliveryBeacon: ReturnType<typeof buildDeliveryBeacon>;
+  private guideArrow: ReturnType<typeof buildGuideArrow>;
 
   // Visual feedback
   private shakeIntensity = 0;
@@ -193,9 +229,33 @@ export class AhmedabadBikeGame {
       if (savedRace) this.bestRaceSec = parseFloat(savedRace) || null;
       const savedLap = localStorage.getItem(BEST_LAP_KEY);
       if (savedLap) this.bestLapSec = parseFloat(savedLap) || null;
+      const savedCoins = localStorage.getItem(COINS_KEY);
+      if (savedCoins) this.coins = Math.max(0, parseInt(savedCoins, 10) || 0);
+      const savedBestDel = localStorage.getItem(BEST_DELIVERIES_KEY);
+      if (savedBestDel) this.bestDeliveries = Math.max(0, parseInt(savedBestDel, 10) || 0);
+      const savedUnlocked = localStorage.getItem(UNLOCKED_VARIANTS_KEY);
+      if (savedUnlocked) {
+        const arr = JSON.parse(savedUnlocked);
+        if (Array.isArray(arr)) {
+          arr.forEach((id) => {
+            if (BIKE_VARIANTS.some((v) => v.id === id)) this.unlockedVariants.add(id);
+          });
+        }
+      }
+      this.unlockedVariants.add('splendor');
+      const savedVariant = localStorage.getItem(SELECTED_VARIANT_KEY) as BikeVariantId | null;
+      if (savedVariant && this.unlockedVariants.has(savedVariant)) {
+        this.config.variantId = savedVariant;
+      } else if (!this.unlockedVariants.has(this.config.variantId)) {
+        this.config.variantId = 'splendor';
+      }
     } catch {
       // Ignore storage errors
     }
+
+    const activeSpec = this.getActiveVariantSpec();
+    this.maxArmor = activeSpec.maxArmor;
+    this.armor = activeSpec.maxArmor;
 
     // Software WebGL guard strictly from GPU renderer string
     this.isSoftwareGl = (() => {
@@ -277,13 +337,17 @@ export class AhmedabadBikeGame {
       emissive: 0xffd27a,
       emissiveIntensity: 1.2,
     });
-    this.waterMat = new THREE.MeshStandardMaterial({
+    this.waterMat = new THREE.MeshPhysicalMaterial({
       map: this.textures.water,
-      color: 0x266485,
-      emissive: 0x3b2a1e,
-      emissiveIntensity: 0.35,
-      roughness: 0.16,
-      metalness: 0.72,
+      normalMap: this.textures.waterNormal,
+      normalScale: new THREE.Vector2(0.48, 0.48),
+      color: 0x0ea5e9,
+      emissive: 0x0c4a6e,
+      emissiveIntensity: 0.36,
+      roughness: 0.14,
+      metalness: 0.78,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
     });
     const makeFacadeMat = (f: ProceduralTextureLibrary['polSandstone']) =>
       new THREE.MeshStandardMaterial({
@@ -297,6 +361,8 @@ export class AhmedabadBikeGame {
     this.facadeMats = {
       sandstone: makeFacadeMat(this.textures.polSandstone),
       terracotta: makeFacadeMat(this.textures.polTerracotta),
+      cream: makeFacadeMat(this.textures.polCream),
+      ochre: makeFacadeMat(this.textures.polOchre),
       glass: makeFacadeMat(this.textures.modernGlass),
     };
 
@@ -311,9 +377,18 @@ export class AhmedabadBikeGame {
     this.raceWorld.group.visible = this.config.mode === 'race';
     this.exploreWorld.group.visible = this.config.mode === 'explore';
 
-    // Build upgraded tough MotoGP superbike
+    // Chai & Nashta Delivery pulsing target beacon + floating compass guide arrow
+    this.deliveryBeacon = buildDeliveryBeacon(0xf97316);
+    this.deliveryBeacon.group.visible = false;
+    this.exploreWorld.group.add(this.deliveryBeacon.group);
+
+    this.guideArrow = buildGuideArrow();
+    this.guideArrow.group.visible = false;
+    this.scene.add(this.guideArrow.group);
+
+    // Build classic Hero Honda motorcycle for selected variant
     const paint = BIKE_PAINTS.find((p) => p.id === this.config.paintId) ?? BIKE_PAINTS[0];
-    this.playerRig = buildPlayerBike(paint, this.textures.contactShadow, true);
+    this.playerRig = buildPlayerBike(paint, this.textures.contactShadow, true, this.config.variantId);
     this.scene.add(this.playerRig.root);
 
     this.bikeLight = new THREE.SpotLight(0xfff4d4, 0, 58, Math.PI / 5, 0.55, 1.4);
@@ -575,6 +650,113 @@ export class AhmedabadBikeGame {
     this.emitHud();
   }
 
+  private getActiveVariantSpec(): BikeVariantSpec {
+    return BIKE_VARIANTS.find((v) => v.id === this.config.variantId) ?? BIKE_VARIANTS[0];
+  }
+
+  private persistProgress() {
+    try {
+      localStorage.setItem(COINS_KEY, String(this.coins));
+      localStorage.setItem(BEST_DELIVERIES_KEY, String(this.bestDeliveries));
+      localStorage.setItem(UNLOCKED_VARIANTS_KEY, JSON.stringify(Array.from(this.unlockedVariants)));
+      localStorage.setItem(SELECTED_VARIANT_KEY, this.config.variantId);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  private rebuildPlayerRig() {
+    const paint = BIKE_PAINTS.find((p) => p.id === this.config.paintId) ?? BIKE_PAINTS[0];
+    const oldRoot = this.playerRig.root;
+    this.playerRig.bodyLean.remove(this.bikeLight);
+    this.playerRig.bodyLean.remove(this.bikeLight.target);
+    this.scene.remove(oldRoot);
+
+    this.playerRig = buildPlayerBike(paint, this.textures.contactShadow, true, this.config.variantId);
+    this.playerRig.root.position.set(this.bikeX, 0, this.bikeZ);
+    this.playerRig.root.rotation.y = this.heading;
+    this.playerRig.bodyLean.add(this.bikeLight);
+    this.playerRig.bodyLean.add(this.bikeLight.target);
+    this.scene.add(this.playerRig.root);
+
+    const spec = this.getActiveVariantSpec();
+    this.maxArmor = spec.maxArmor;
+    this.armor = Math.min(this.maxArmor, this.phase === 'playing' ? Math.max(this.armor, spec.maxArmor - 1) : spec.maxArmor);
+  }
+
+  public selectOrUnlockVariant(variantId: BikeVariantId) {
+    const spec = BIKE_VARIANTS.find((v) => v.id === variantId);
+    if (!spec) return;
+    this.sound.unlock();
+
+    if (this.unlockedVariants.has(variantId)) {
+      if (this.config.variantId !== variantId) {
+        this.config.variantId = variantId;
+        this.rebuildPlayerRig();
+        this.persistProgress();
+        this.emitHud();
+      }
+      return;
+    }
+
+    if (this.coins < spec.price) {
+      this.triggerCallout(`Need ₹${spec.price - this.coins} more`, 'red', `${spec.name} · Earn coins in Delivery or Race`);
+      return;
+    }
+
+    this.coins -= spec.price;
+    this.unlockedVariants.add(variantId);
+    this.config.variantId = variantId;
+    this.rebuildPlayerRig();
+    this.persistProgress();
+    this.sound.playToken();
+    this.spawnSparkBurst(this.bikeX, 1.1, this.bikeZ, 22, 0xfbbf24);
+    this.triggerCallout(`Unlocked ${spec.name}!`, 'green', spec.tagline);
+    this.emitHud();
+  }
+
+  private spawnNextDeliveryOrder() {
+    const pickups = this.exploreWorld.deliveryPickups;
+    const dropoffs = this.exploreWorld.deliveryDropoffs;
+    if (pickups.length === 0 || dropoffs.length === 0) return;
+
+    const pickupPool = pickups.filter((p) => p.id !== this.lastPickupId);
+    const pickup = pickupPool[Math.floor(Math.random() * pickupPool.length)] ?? pickups[0];
+    this.lastPickupId = pickup.id;
+
+    // Choose a drop-off landmark at least 65m away from pickup for a fun ride
+    const farDrops = dropoffs.filter((d) => Math.hypot(d.x - pickup.x, d.z - pickup.z) >= 65);
+    const dropPool = farDrops.length > 0 ? farDrops : dropoffs;
+    const dropoff = dropPool[Math.floor(Math.random() * dropPool.length)] ?? dropoffs[0];
+
+    const routeDist = Math.hypot(dropoff.x - pickup.x, dropoff.z - pickup.z);
+    const item = CHAI_NASHTA_ITEMS[Math.floor(Math.random() * CHAI_NASHTA_ITEMS.length)];
+    const timeLimitSec = Math.round(THREE.MathUtils.clamp(routeDist * 0.24 + 14, 28, 48));
+    const rewardCoins = Math.round(THREE.MathUtils.clamp(routeDist * 0.55 + 25, 60, 140));
+    const distToPlayer = Math.round(Math.hypot(pickup.x - this.bikeX, pickup.z - this.bikeZ));
+
+    this.currentPickup = pickup;
+    this.currentDropoff = dropoff;
+    this.activeOrder = {
+      stage: 'pickup',
+      item,
+      pickupName: pickup.name,
+      dropName: dropoff.name,
+      targetX: pickup.x,
+      targetZ: pickup.z,
+      timeLeftSec: timeLimitSec,
+      timeLimitSec,
+      rewardCoins,
+      distanceMeters: distToPlayer,
+    };
+
+    this.deliveryBeacon.setColor(0xf97316);
+    this.deliveryBeacon.group.position.set(pickup.x, 0.06, pickup.z);
+    this.deliveryBeacon.group.visible = true;
+    this.guideArrow.setColor(0xf97316);
+    this.guideArrow.group.visible = true;
+  }
+
   public setBikePaint(paintId: string) {
     const paint = BIKE_PAINTS.find((p) => p.id === paintId);
     if (!paint) return;
@@ -618,6 +800,8 @@ export class AhmedabadBikeGame {
     this.sound.unlock();
     this.phase = 'playing';
     this.syncEntityVisibility();
+    const spec = this.getActiveVariantSpec();
+    this.maxArmor = spec.maxArmor;
     this.nitro = 85;
     this.armor = this.maxArmor;
     this.invulnTimer = 0;
@@ -632,21 +816,25 @@ export class AhmedabadBikeGame {
     this.calloutClearTimer = 0;
     this.clearSparks();
 
+    this.placeAtModeStart();
+
     if (this.config.mode === 'race') {
       this.lap = 1;
       this.raceTimeSec = 0;
       this.lapStartTime = 0;
       this.racePosition = 4;
-      this.triggerCallout('Sabarmati GP', 'amber', '3 Laps · Go!');
+      this.activeOrder = null;
+      this.deliveryBeacon.group.visible = false;
+      this.guideArrow.group.visible = false;
+      this.speed = 18; // Crisp rolling start!
+      this.triggerCallout('Sabarmati GP', 'amber', '3 Laps · Top finish earns ₹180');
     } else {
       this.discovered.clear();
+      this.deliveriesDone = 0;
+      this.deliveryStreak = 0;
       this.exploreWorld.landmarkBeacons.forEach((b) => (b.visible = true));
-      this.triggerCallout('Explore Ahmedabad', 'cyan', 'Visit Jalebi & Fafda Shops');
-    }
-
-    this.placeAtModeStart();
-    if (this.config.mode === 'race') {
-      this.speed = 18; // Crisp rolling start!
+      this.spawnNextDeliveryOrder();
+      this.triggerCallout('Chai & Nashta Delivery', 'amber', 'Follow the orange arrow for pickup!');
     }
     this.emitHud();
   }
@@ -654,6 +842,9 @@ export class AhmedabadBikeGame {
   public returnToTitle() {
     this.phase = 'title';
     this.callout = null;
+    this.activeOrder = null;
+    this.deliveryBeacon.group.visible = false;
+    this.guideArrow.group.visible = false;
     this.sound.updateEngine(false, 0, 0, false);
     this.placeAtModeStart();
     this.emitHud();
@@ -762,9 +953,10 @@ export class AhmedabadBikeGame {
   }
 
   private updateSimulation(dt: number, elapsed: number) {
-    // Animate shimmering Sabarmati River water
+    // Animate shimmering Sabarmati River water (two counter-drifting ripple layers!)
     this.textures.water.offset.y -= dt * 0.045;
-    this.textures.water.offset.x += dt * 0.008;
+    this.textures.waterNormal.offset.y -= dt * 0.072;
+    this.textures.waterNormal.offset.x += dt * 0.022;
 
     const moveLeft = this.keys.left || this.touch.left;
     const moveRight = this.keys.right || this.touch.right;
@@ -773,6 +965,61 @@ export class AhmedabadBikeGame {
     const wantBoost = this.keys.boost || this.touch.boost;
 
     if (this.phase === 'paused') return;
+
+    // Gently bob & cruise Sabarmati River boats
+    const activeBoats =
+      this.config.mode === 'race' ? this.raceWorld.boats : this.exploreWorld.boats;
+    for (let i = 0; i < activeBoats.length; i++) {
+      const bt = activeBoats[i];
+      bt.baseZ += bt.speed * bt.dir * dt;
+      if (bt.baseZ > bt.maxZ) {
+        bt.baseZ = bt.maxZ;
+        bt.dir = -1;
+      } else if (bt.baseZ < bt.minZ) {
+        bt.baseZ = bt.minZ;
+        bt.dir = 1;
+      }
+      bt.group.position.set(
+        bt.baseX + Math.sin(elapsed * 0.4 + bt.phase) * 0.4,
+        0.03 + Math.sin(elapsed * 1.9 + bt.phase) * 0.08,
+        bt.baseZ,
+      );
+      bt.group.rotation.y = bt.dir > 0 ? Math.PI : 0;
+      bt.group.rotation.z = Math.sin(elapsed * 1.5 + bt.phase) * 0.035;
+      bt.group.rotation.x = Math.cos(elapsed * 1.2 + bt.phase) * 0.02;
+    }
+
+    // Animate Ahmedabad pedestrians (strolling Riverfront & chatting outside Jalebi/Fafda shops)
+    const activePeds =
+      this.config.mode === 'race' ? this.raceWorld.pedestrians : this.exploreWorld.pedestrians;
+    for (let i = 0; i < activePeds.length; i++) {
+      const ped = activePeds[i];
+      if (ped.walking) {
+        const travel = (ped.x - ped.baseX) * ped.axisX + (ped.z - ped.baseZ) * ped.axisZ;
+        if (travel > ped.range) ped.dir = -1;
+        else if (travel < -ped.range) ped.dir = 1;
+        ped.x += ped.axisX * ped.speed * ped.dir * dt;
+        ped.z += ped.axisZ * ped.speed * ped.dir * dt;
+        ped.heading = Math.atan2(ped.axisX * ped.dir, ped.axisZ * ped.dir);
+        ped.rig.root.position.set(ped.x, ped.y, ped.z);
+        ped.rig.root.rotation.y = ped.heading;
+
+        const stride = Math.sin(elapsed * ped.speed * 4.4 + ped.phase);
+        ped.rig.leftLeg.rotation.x = stride * 0.52;
+        ped.rig.rightLeg.rotation.x = -stride * 0.52;
+        ped.rig.leftArm.rotation.x = -stride * 0.42;
+        ped.rig.rightArm.rotation.x = stride * 0.42;
+        ped.rig.torso.position.y = 0.88 + Math.abs(stride) * 0.045;
+      } else {
+        // Stationary shop customers gently bobbing & gesturing while enjoying hot jalebi-fafda
+        const wave = Math.sin(elapsed * 2.1 + ped.phase);
+        const nod = Math.sin(elapsed * 1.4 + ped.phase * 1.7);
+        ped.rig.rightArm.rotation.x = -0.35 + wave * 0.16;
+        ped.rig.leftArm.rotation.x = -0.1 + nod * 0.06;
+        ped.rig.head.rotation.y = nod * 0.22;
+        ped.rig.torso.position.y = 0.88 + Math.abs(wave) * 0.015;
+      }
+    }
 
     // Gentle roaming Ahmedabad city traffic always moves smoothly in Explore mode
     if (this.config.mode === 'explore') {
@@ -869,7 +1116,8 @@ export class AhmedabadBikeGame {
         this.leanAngle = 0;
       }
     } else if (this.phase === 'playing') {
-      // Nitro Boost
+      // Nitro Boost scaled by active Hero Honda variant!
+      const variant = this.getActiveVariantSpec();
       const canBoost =
         wantBoost && (this.isBoosting ? this.nitro > 1 : this.nitro >= 10) && this.speed > 5;
       this.isBoosting = canBoost;
@@ -880,16 +1128,16 @@ export class AhmedabadBikeGame {
         }
         this.nitro = Math.max(0, this.nitro - 26 * dt);
       } else {
-        this.nitro = Math.min(100, this.nitro + 3.5 * dt);
+        this.nitro = Math.min(100, this.nitro + 3.5 * variant.nitroRegenMult * dt);
       }
       this.wasBoosting = this.isBoosting;
 
-      // Throttle / Brake / Reverse kinematics
-      const maxSpd = this.isBoosting ? MAX_BOOST_SPEED : MAX_NORMAL_SPEED;
+      // Throttle / Brake / Reverse kinematics scaled by variant speed & pickup!
+      const maxSpd = (this.isBoosting ? MAX_BOOST_SPEED : MAX_NORMAL_SPEED) * variant.speedMult;
       if (this.isBoosting) {
-        this.speed = THREE.MathUtils.damp(this.speed, maxSpd, 2.8, dt);
+        this.speed = THREE.MathUtils.damp(this.speed, maxSpd, 2.8 * variant.accelMult, dt);
       } else if (throttle) {
-        this.speed = THREE.MathUtils.damp(this.speed, maxSpd, 1.55, dt);
+        this.speed = THREE.MathUtils.damp(this.speed, maxSpd, 1.55 * variant.accelMult, dt);
       } else if (brake) {
         const minSpd = this.config.mode === 'explore' ? -8 : 0;
         this.speed = THREE.MathUtils.damp(this.speed, minSpd, 4.2, dt);
@@ -908,8 +1156,8 @@ export class AhmedabadBikeGame {
           ? 0.0
           : THREE.MathUtils.clamp(Math.abs(this.speed) / 14, 0.45, 1.15) *
             (this.speed >= 0 ? 1 : -1);
-      // Slightly faster steering agility in Explore mode for tight Old City corners
-      const maxTurnRate = this.config.mode === 'explore' ? 2.35 : 1.95;
+      // Slightly faster steering agility in Explore/Delivery mode for tight Old City corners
+      const maxTurnRate = (this.config.mode === 'explore' ? 2.35 : 1.95) * variant.turnMult;
       // Gently taper extreme turn rate at top speed so highway straights stay super stable
       const highSpeedDamp = this.speed > 38 ? 0.72 : 1.0;
       const yawRate = steerInput * maxTurnRate * turnAuthority * highSpeedDamp;
@@ -966,6 +1214,8 @@ export class AhmedabadBikeGame {
           }
           if (this.lap >= RACE_TOTAL_LAPS) {
             this.phase = 'finished';
+            const payout = RACE_PAYOUTS[Math.min(3, Math.max(0, this.racePosition - 1))];
+            this.coins += payout;
             if (this.bestRaceSec === null || this.raceTimeSec < this.bestRaceSec) {
               this.bestRaceSec = this.raceTimeSec;
               this.isNewBest = true;
@@ -975,6 +1225,7 @@ export class AhmedabadBikeGame {
                 // Ignore
               }
             }
+            this.persistProgress();
             this.sound.playToken();
             this.sound.updateEngine(false, 0, 0, false);
             this.emitHud();
@@ -1037,7 +1288,7 @@ export class AhmedabadBikeGame {
           }
         }
 
-        // Discover authentic Jalebi/Fafda shops & Ahmedabad landmarks!
+        // Discover iconic Ahmedabad landmarks & Jalebi/Fafda shops (+₹40 bonus!)
         for (let i = 0; i < this.exploreWorld.landmarks.length; i++) {
           const lm = this.exploreWorld.landmarks[i];
           if (!this.discovered.has(lm.id)) {
@@ -1046,6 +1297,8 @@ export class AhmedabadBikeGame {
               this.discovered.add(lm.id);
               const beacon = this.exploreWorld.landmarkBeacons.get(lm.id);
               if (beacon) beacon.visible = false;
+              this.coins += 40;
+              this.persistProgress();
               this.nitro = 100;
               if (this.armor < this.maxArmor) this.armor += 1;
               this.sound.playToken();
@@ -1053,8 +1306,60 @@ export class AhmedabadBikeGame {
               this.triggerCallout(
                 lm.name,
                 lm.kind === 'shop' ? 'amber' : 'cyan',
-                `${lm.tagline} · Full Nitro`,
+                `+₹40 · ${lm.tagline}`,
               );
+            }
+          }
+        }
+
+        // Active Chai & Nashta Delivery Mission loop!
+        if (this.activeOrder && this.currentPickup && this.currentDropoff) {
+          const ord = this.activeOrder;
+          const dist = Math.hypot(this.bikeX - ord.targetX, this.bikeZ - ord.targetZ);
+          ord.distanceMeters = Math.round(dist);
+
+          if (ord.stage === 'pickup') {
+            if (dist < 7.5) {
+              ord.stage = 'dropoff';
+              ord.targetX = this.currentDropoff.x;
+              ord.targetZ = this.currentDropoff.z;
+              ord.timeLeftSec = ord.timeLimitSec;
+              ord.distanceMeters = Math.round(
+                Math.hypot(this.bikeX - ord.targetX, this.bikeZ - ord.targetZ),
+              );
+              this.deliveryBeacon.setColor(0x10b981);
+              this.deliveryBeacon.group.position.set(ord.targetX, 0.06, ord.targetZ);
+              this.guideArrow.setColor(0x10b981);
+              this.sound.playToken();
+              this.spawnSparkBurst(this.bikeX, 1.3, this.bikeZ, 16, 0xf97316);
+              this.triggerCallout('Order Picked Up!', 'green', `Deliver to ${ord.dropName} before it cools!`);
+            }
+          } else {
+            ord.timeLeftSec = Math.max(0, ord.timeLeftSec - dt);
+            if (dist < 9.0) {
+              const streakBonus = this.deliveryStreak * 25;
+              const earned = ord.rewardCoins + streakBonus;
+              this.coins += earned;
+              this.deliveriesDone += 1;
+              this.deliveryStreak += 1;
+              if (this.deliveriesDone > this.bestDeliveries) this.bestDeliveries = this.deliveriesDone;
+              this.nitro = 100;
+              if (this.armor < this.maxArmor) this.armor += 1;
+              this.persistProgress();
+              this.sound.playToken();
+              this.spawnSparkBurst(ord.targetX, 1.6, ord.targetZ, 26, 0x10b981);
+              this.triggerCallout(
+                `Delivered Hot! +₹${earned}`,
+                'green',
+                streakBonus > 0
+                  ? `${this.deliveryStreak}x Streak (+₹${streakBonus}) · Full Nitro!`
+                  : `${ord.dropName} · Full Nitro!`,
+              );
+              this.spawnNextDeliveryOrder();
+            } else if (ord.timeLeftSec <= 0) {
+              this.deliveryStreak = 0;
+              this.triggerCallout('Order Cold — Next One!', 'red', 'Streak reset · New pickup ready');
+              this.spawnNextDeliveryOrder();
             }
           }
         }
@@ -1100,11 +1405,28 @@ export class AhmedabadBikeGame {
     this.playerRig.frontWheel.rotation.x = -this.wheelSpin;
     this.playerRig.rearWheel.rotation.x = -this.wheelSpin;
 
-    // Gentle landmark beacon rotation in Explore mode
+    // Gentle landmark beacon rotation & pulsing Chai/Nashta delivery beacon + guide arrow
     if (this.config.mode === 'explore') {
       this.exploreWorld.landmarkBeacons.forEach((b) => {
         if (b.visible) b.rotation.y += dt * 1.4;
       });
+      const showGuide = this.phase === 'playing' && this.activeOrder !== null;
+      this.deliveryBeacon.group.visible = showGuide;
+      this.guideArrow.group.visible = showGuide;
+      if (showGuide && this.activeOrder) {
+        const pulse = 1 + Math.sin(elapsed * 5.2) * 0.14;
+        this.deliveryBeacon.ring.scale.set(pulse, pulse, 1);
+        this.deliveryBeacon.diamond.rotation.y += dt * 2.6;
+        this.deliveryBeacon.diamond.position.y = 4.2 + Math.sin(elapsed * 3.8) * 0.45;
+
+        const gdx = this.activeOrder.targetX - this.bikeX;
+        const gdz = this.activeOrder.targetZ - this.bikeZ;
+        this.guideArrow.group.position.set(this.bikeX, 2.75 + Math.sin(elapsed * 4) * 0.08, this.bikeZ);
+        this.guideArrow.group.rotation.y = Math.atan2(-gdx, -gdz);
+      }
+    } else {
+      this.deliveryBeacon.group.visible = false;
+      this.guideArrow.group.visible = false;
     }
 
     // Update sparks
@@ -1199,6 +1521,15 @@ export class AhmedabadBikeGame {
           label: lm.name,
         });
       });
+      if (this.phase === 'playing' && this.activeOrder) {
+        markers.push({
+          id: 'active-delivery-target',
+          x: this.activeOrder.targetX,
+          z: this.activeOrder.targetZ,
+          kind: this.activeOrder.stage === 'pickup' ? 'target-pickup' : 'target-drop',
+          label: this.activeOrder.stage === 'pickup' ? this.activeOrder.pickupName : this.activeOrder.dropName,
+        });
+      }
     }
     markers.push({
       id: 'player',
@@ -1233,6 +1564,13 @@ export class AhmedabadBikeGame {
       discoveredCount: this.discovered.size,
       totalLandmarks: this.exploreWorld.landmarks.length,
       distanceKm: this.distanceMeters / 1000,
+      coins: this.coins,
+      deliveriesDone: this.deliveriesDone,
+      deliveryStreak: this.deliveryStreak,
+      bestDeliveries: this.bestDeliveries,
+      activeOrder: this.activeOrder ? { ...this.activeOrder } : null,
+      unlockedVariants: Array.from(this.unlockedVariants),
+      variantId: this.config.variantId,
       crashReason: this.crashReason,
       callout: this.callout,
       hitFlashId: this.hitFlashId,

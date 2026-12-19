@@ -7,8 +7,9 @@ import {
   ChevronUp,
   Flag,
   Flame,
-  Map as MapIcon,
+  Lock,
   Megaphone,
+  Package,
   Pause,
   Play,
   RotateCcw,
@@ -18,6 +19,7 @@ import {
 import { AhmedabadBikeGame } from './game/engine';
 import {
   BIKE_PAINTS,
+  BIKE_VARIANTS,
   type CameraMode,
   type GameMode,
   type HudSnapshot,
@@ -45,8 +47,15 @@ const INITIAL_HUD: HudSnapshot = {
   bestRaceSec: null,
   isNewBest: false,
   discoveredCount: 0,
-  totalLandmarks: 7,
+  totalLandmarks: 11,
   distanceKm: 0,
+  coins: 0,
+  deliveriesDone: 0,
+  deliveryStreak: 0,
+  bestDeliveries: 0,
+  activeOrder: null,
+  unlockedVariants: ['splendor'],
+  variantId: 'splendor',
   crashReason: '',
   callout: null,
   hitFlashId: 0,
@@ -63,8 +72,10 @@ const INITIAL_HUD: HudSnapshot = {
 
 const MODE_OPTIONS: { id: GameMode; label: string }[] = [
   { id: 'race', label: 'Race Circuit' },
-  { id: 'explore', label: 'Explore City' },
+  { id: 'explore', label: 'Delivery & Explore' },
 ];
+
+const RACE_PAYOUTS = [180, 120, 80, 50];
 
 const TIME_OPTIONS: { id: TimeOfDay; label: string }[] = [
   { id: 'golden', label: 'Golden Hour' },
@@ -171,6 +182,18 @@ function Minimap({ hud }: { hud: HudSnapshot }) {
           if (m.kind === 'rival') {
             return <circle key={m.id} cx={cx} cy={cy} r={3} fill="#ef4444" stroke="#ffffff" strokeWidth={0.7} />;
           }
+          if (m.kind === 'target-pickup' || m.kind === 'target-drop') {
+            const col = m.kind === 'target-pickup' ? '#f97316' : '#10b981';
+            return (
+              <g key={m.id}>
+                <circle cx={cx} cy={cy} r={6} fill="none" stroke={col} strokeWidth={1.6} opacity={0.9}>
+                  <animate attributeName="r" values="4.5;9;4.5" dur="1.15s" repeatCount="indefinite" />
+                  <animate attributeName="opacity" values="0.95;0.15;0.95" dur="1.15s" repeatCount="indefinite" />
+                </circle>
+                <circle cx={cx} cy={cy} r={4.2} fill={col} stroke="#ffffff" strokeWidth={1.2} />
+              </g>
+            );
+          }
           if (m.kind === 'shop') {
             return <circle key={m.id} cx={cx} cy={cy} r={3.6} fill="#f97316" stroke="#fef08a" strokeWidth={1} />;
           }
@@ -202,6 +225,7 @@ export default function App() {
           mode: 'race',
           timeOfDay: 'golden',
           paintId: BIKE_PAINTS[0].id,
+          variantId: 'splendor',
           cameraMode: 'chase',
           muted: false,
         },
@@ -271,14 +295,19 @@ export default function App() {
               </p>
             </div>
 
-            <button
-              type="button"
-              onClick={() => gameRef.current?.toggleMute()}
-              aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
-              className="pointer-events-auto flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#0b0f19]/80 text-white transition-colors hover:bg-[#172033]"
-            >
-              {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
-            </button>
+            <div className="pointer-events-auto flex items-center gap-2">
+              <div className="flex h-10 items-center rounded-lg border border-amber-400/35 bg-[#0b0f19]/85 px-3 text-sm font-bold tabular-nums text-amber-300">
+                ₹{hud.coins}
+              </div>
+              <button
+                type="button"
+                onClick={() => gameRef.current?.toggleMute()}
+                aria-label={hud.muted ? 'Unmute audio' : 'Mute audio'}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-white/15 bg-[#0b0f19]/80 text-white transition-colors hover:bg-[#172033]"
+              >
+                {hud.muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+            </div>
           </div>
 
           <div className="pointer-events-auto mx-auto w-full max-w-4xl">
@@ -295,88 +324,152 @@ export default function App() {
 
             <div className="rounded-xl border border-white/15 bg-[#0b0f19]/88 p-4 shadow-2xl">
               {setupOpen && (
-                <div className="mb-4 flex flex-wrap items-center justify-between gap-4 border-b border-white/10 pb-4">
-                  {/* Mode Switcher */}
+                <div className="mb-4 space-y-4 border-b border-white/10 pb-4">
+                  {/* Classic Hero Honda Variant Selector / Unlock Row */}
                   <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-white/65">Mode</span>
-                    <div className="flex items-center gap-1 rounded-lg bg-white/6 p-1">
-                      {MODE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => gameRef.current?.setMode(opt.id)}
-                          className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                            hud.mode === opt.id
-                              ? 'bg-orange-500 text-slate-950'
-                              : 'text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {opt.id === 'race' ? <Flag className="h-3.5 w-3.5" /> : <MapIcon className="h-3.5 w-3.5" />}
-                          <span>{opt.label}</span>
-                        </button>
-                      ))}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-white/65">Classic Hero Honda Model</span>
+                      <span className="text-[11px] text-amber-300/90">
+                        Earn ₹ in Delivery &amp; Race to unlock classics
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      {BIKE_VARIANTS.map((v) => {
+                        const unlocked = hud.unlockedVariants.includes(v.id);
+                        const active = hud.variantId === v.id;
+                        const canAfford = hud.coins >= v.price;
+                        return (
+                          <button
+                            key={v.id}
+                            type="button"
+                            onClick={() => gameRef.current?.selectOrUnlockVariant(v.id)}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                              active
+                                ? 'border-orange-400 bg-orange-500/20 text-white'
+                                : unlocked
+                                  ? 'border-white/15 bg-white/5 text-white/90 hover:bg-white/10'
+                                  : canAfford
+                                    ? 'border-amber-400/50 bg-amber-500/10 text-amber-100 hover:bg-amber-500/20'
+                                    : 'border-white/10 bg-white/[0.03] text-white/55 hover:bg-white/[0.06]'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-[family-name:var(--font-display)] text-sm font-bold">
+                                {v.name}
+                              </div>
+                              <div className="truncate text-[11px] text-white/65">{v.tagline}</div>
+                            </div>
+                            <span
+                              className={`shrink-0 rounded px-2 py-0.5 text-[11px] font-bold tabular-nums ${
+                                active
+                                  ? 'bg-orange-500 text-slate-950'
+                                  : unlocked
+                                    ? 'bg-white/12 text-white/85'
+                                    : canAfford
+                                      ? 'bg-amber-400 text-slate-950'
+                                      : 'flex items-center gap-1 bg-white/10 text-white/65'
+                              }`}
+                            >
+                              {active ? (
+                                'Riding'
+                              ) : unlocked ? (
+                                'Select'
+                              ) : (
+                                <>
+                                  {!canAfford && <Lock className="h-3 w-3" />}
+                                  <span>₹{v.price}</span>
+                                </>
+                              )}
+                            </span>
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
 
-                  {/* Time of day */}
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-white/65">Lighting</span>
-                    <div className="flex items-center gap-1 rounded-lg bg-white/6 p-1">
-                      {TIME_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => gameRef.current?.setTimeOfDay(opt.id)}
-                          className={`whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
-                            hud.timeOfDay === opt.id
-                              ? 'bg-white text-slate-950'
-                              : 'text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    {/* Mode Switcher */}
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-white/65">Mode</span>
+                      <div className="flex items-center gap-1 rounded-lg bg-white/6 p-1">
+                        {MODE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => gameRef.current?.setMode(opt.id)}
+                            className={`flex items-center gap-1.5 whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                              hud.mode === opt.id
+                                ? 'bg-orange-500 text-slate-950'
+                                : 'text-white/75 hover:text-white'
+                            }`}
+                          >
+                            {opt.id === 'race' ? <Flag className="h-3.5 w-3.5" /> : <Package className="h-3.5 w-3.5" />}
+                            <span>{opt.label}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Bike paint */}
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-white/65">Superbike Paint</span>
-                    <div className="flex items-center gap-2">
-                      {BIKE_PAINTS.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          title={p.label}
-                          aria-label={`Select ${p.label}`}
-                          onClick={() => gameRef.current?.setBikePaint(p.id)}
-                          className={`h-8 w-8 rounded-full border-2 transition-transform ${
-                            hud.paintId === p.id ? 'scale-110 border-white' : 'border-white/25 hover:scale-105'
-                          }`}
-                          style={{ backgroundColor: p.css }}
-                        />
-                      ))}
+                    {/* Time of day */}
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-white/65">Lighting</span>
+                      <div className="flex items-center gap-1 rounded-lg bg-white/6 p-1">
+                        {TIME_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => gameRef.current?.setTimeOfDay(opt.id)}
+                            className={`whitespace-nowrap shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                              hud.timeOfDay === opt.id
+                                ? 'bg-white text-slate-950'
+                                : 'text-white/75 hover:text-white'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Camera */}
-                  <div className="flex flex-col gap-1.5">
-                    <span className="text-xs font-medium text-white/65">Camera</span>
-                    <div className="flex items-center gap-1 rounded-lg bg-white/6 p-1">
-                      {(['chase', 'low', 'cockpit'] as CameraMode[]).map((cm) => (
-                        <button
-                          key={cm}
-                          type="button"
-                          onClick={() => gameRef.current?.setCameraMode(cm)}
-                          className={`whitespace-nowrap shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                            hud.cameraMode === cm
-                              ? 'bg-white text-slate-950'
-                              : 'text-white/75 hover:text-white'
-                          }`}
-                        >
-                          {CAMERA_LABELS[cm]}
-                        </button>
-                      ))}
+                    {/* Bike paint */}
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-white/65">Paint</span>
+                      <div className="flex items-center gap-2">
+                        {BIKE_PAINTS.map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            title={p.label}
+                            aria-label={`Select ${p.label}`}
+                            onClick={() => gameRef.current?.setBikePaint(p.id)}
+                            className={`h-8 w-8 rounded-full border-2 transition-transform ${
+                              hud.paintId === p.id ? 'scale-110 border-white' : 'border-white/25 hover:scale-105'
+                            }`}
+                            style={{ backgroundColor: p.css }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Camera */}
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-xs font-medium text-white/65">Camera</span>
+                      <div className="flex items-center gap-1 rounded-lg bg-white/6 p-1">
+                        {(['chase', 'low', 'cockpit'] as CameraMode[]).map((cm) => (
+                          <button
+                            key={cm}
+                            type="button"
+                            onClick={() => gameRef.current?.setCameraMode(cm)}
+                            className={`whitespace-nowrap shrink-0 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                              hud.cameraMode === cm
+                                ? 'bg-white text-slate-950'
+                                : 'text-white/75 hover:text-white'
+                            }`}
+                          >
+                            {CAMERA_LABELS[cm]}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -396,7 +489,7 @@ export default function App() {
                   className="flex items-center gap-2 whitespace-nowrap shrink-0 rounded-lg bg-orange-500 px-7 py-3 font-[family-name:var(--font-display)] text-base font-bold tracking-wide text-slate-950 transition-colors hover:bg-orange-400 active:scale-[0.98]"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                  <span>{hud.mode === 'race' ? 'Start Race' : 'Explore City'}</span>
+                  <span>{hud.mode === 'race' ? 'Start Race' : 'Start Delivery'}</span>
                 </button>
               </div>
             </div>
@@ -435,20 +528,85 @@ export default function App() {
                   </div>
                 </>
               ) : (
-                <>
-                  <div className="font-[family-name:var(--font-display)] text-2xl sm:text-3xl font-bold leading-none text-white">
-                    {hud.zoneName}
+                <div className="flex flex-col gap-2">
+                  <div>
+                    <div className="flex items-baseline gap-2.5">
+                      <span className="font-[family-name:var(--font-display)] text-2xl sm:text-3xl font-bold leading-none text-white">
+                        {hud.zoneName}
+                      </span>
+                      <span className="text-sm font-bold text-amber-300">₹{hud.coins}</span>
+                    </div>
+                    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-medium text-white/85">
+                      <span className="font-semibold text-emerald-300">
+                        Delivered {hud.deliveriesDone}
+                      </span>
+                      {hud.deliveryStreak > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-semibold text-amber-300">{hud.deliveryStreak}x Streak</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span className="text-sky-300">
+                        Landmarks {hud.discoveredCount}/{hud.totalLandmarks}
+                      </span>
+                    </div>
                   </div>
-                  <div className="mt-1 flex items-center gap-2 text-xs font-medium text-white/85">
-                    <span className="text-orange-300 font-semibold">
-                      Stops {hud.discoveredCount}/{hud.totalLandmarks}
-                    </span>
-                    <span aria-hidden="true">·</span>
-                    <span>{hud.distanceKm.toFixed(2)} km</span>
-                    <span aria-hidden="true">·</span>
-                    <span>Orange pins: Jalebi &amp; Fafda</span>
-                  </div>
-                </>
+
+                  {/* Active Chai & Nashta Delivery Mission Card */}
+                  {hud.activeOrder && (
+                    <div
+                      className={`w-64 sm:w-72 rounded-xl border bg-[#0b0f19]/88 px-3 py-2.5 shadow-lg ${
+                        hud.activeOrder.stage === 'pickup' ? 'border-orange-400/50' : 'border-emerald-400/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-bold uppercase tracking-wider">
+                        <span
+                          className={
+                            hud.activeOrder.stage === 'pickup' ? 'text-orange-400' : 'text-emerald-400'
+                          }
+                        >
+                          {hud.activeOrder.stage === 'pickup' ? 'Pick Up At' : 'Deliver Hot To'}
+                        </span>
+                        <span className="text-amber-300">₹{hud.activeOrder.rewardCoins}</span>
+                      </div>
+                      <div className="mt-0.5 truncate font-[family-name:var(--font-display)] text-sm font-bold text-white">
+                        {hud.activeOrder.stage === 'pickup'
+                          ? hud.activeOrder.pickupName
+                          : hud.activeOrder.dropName}
+                      </div>
+                      <div className="mt-0.5 flex items-center justify-between gap-2 text-[11px] text-white/75">
+                        <span className="truncate">{hud.activeOrder.item}</span>
+                        <span className="shrink-0 font-semibold text-white">
+                          {hud.activeOrder.distanceMeters}m
+                        </span>
+                      </div>
+                      {hud.activeOrder.stage === 'dropoff' && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/15">
+                            <div
+                              className="h-full transition-[width] duration-100"
+                              style={{
+                                width: `${Math.round(
+                                  (hud.activeOrder.timeLeftSec / hud.activeOrder.timeLimitSec) * 100,
+                                )}%`,
+                                backgroundColor:
+                                  hud.activeOrder.timeLeftSec < 8 ? '#ef4444' : '#10b981',
+                              }}
+                            />
+                          </div>
+                          <span
+                            className={`w-9 text-right text-[11px] font-bold tabular-nums ${
+                              hud.activeOrder.timeLeftSec < 8 ? 'text-red-400' : 'text-emerald-300'
+                            }`}
+                          >
+                            {Math.ceil(hud.activeOrder.timeLeftSec)}s
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
 
@@ -660,7 +818,9 @@ export default function App() {
           <div className="w-full max-w-sm rounded-xl border border-white/15 bg-[#0b0f19]/95 p-6 shadow-2xl">
             <h2 className="font-[family-name:var(--font-display)] text-2xl font-bold text-white">Paused</h2>
             <p className="mt-1 text-sm text-white/70">
-              {hud.mode === 'race' ? `Race Circuit · Lap ${hud.lap}/${hud.totalLaps}` : `Explore · ${hud.discoveredCount}/${hud.totalLandmarks} stops`}
+              {hud.mode === 'race'
+                ? `Race Circuit · Lap ${hud.lap}/${hud.totalLaps} · ₹${hud.coins}`
+                : `Delivery & Explore · ${hud.deliveriesDone} delivered · ₹${hud.coins}`}
             </p>
 
             <div className="mt-5 space-y-3 border-y border-white/10 py-4">
@@ -679,7 +839,7 @@ export default function App() {
                         hud.mode === opt.id ? 'bg-orange-500 text-slate-950' : 'text-white/75 hover:text-white'
                       }`}
                     >
-                      {opt.id === 'race' ? 'Race' : 'Explore'}
+                      {opt.id === 'race' ? 'Race' : 'Delivery'}
                     </button>
                   ))}
                 </div>
@@ -744,7 +904,9 @@ export default function App() {
                 <h2 className="font-[family-name:var(--font-display)] text-3xl font-bold text-white">
                   Finished {ordinal(hud.position)}
                 </h2>
-                <p className="mt-1 text-sm text-orange-300">Sabarmati Riverfront Grand Circuit</p>
+                <p className="mt-1 text-sm text-orange-300">
+                  Sabarmati GP · +₹{RACE_PAYOUTS[Math.min(3, Math.max(0, hud.position - 1))]} earned
+                </p>
               </div>
               {hud.isNewBest && (
                 <span className="text-xs font-semibold text-amber-400">New Best</span>
@@ -769,10 +931,8 @@ export default function App() {
                 <div className="text-lg font-semibold text-white">{hud.topSpeedMph} MPH</div>
               </div>
               <div>
-                <div className="text-xs text-white/60">Best Race</div>
-                <div className="text-lg font-semibold text-white">
-                  {hud.bestRaceSec !== null ? formatTime(hud.bestRaceSec) : '--'}
-                </div>
+                <div className="text-xs text-white/60">Balance</div>
+                <div className="text-lg font-semibold text-amber-300">₹{hud.coins}</div>
               </div>
             </div>
 
@@ -793,7 +953,7 @@ export default function App() {
                 }}
                 className="whitespace-nowrap rounded-lg border border-white/15 bg-white/6 px-5 py-3 text-sm font-medium text-white hover:bg-white/12"
               >
-                Explore City
+                Delivery Mode
               </button>
             </div>
           </div>
